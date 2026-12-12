@@ -5,7 +5,7 @@ import {
   createGoogleJwt,
   fetchPlayStatus,
   parsePlayTracks,
-} from './play.ts';
+} from '../../api/status.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,

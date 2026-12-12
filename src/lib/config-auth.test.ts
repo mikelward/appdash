@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   createSessionToken,
+  handleAuthRequest,
   isRequestAuthorized,
   parseCookieHeader,
   SESSION_COOKIE_NAME,
   verifyPassword,
   verifySessionToken,
-} from './auth.ts';
-import { parseAppsConfig } from './config.ts';
+} from '../../api/auth.ts';
+import { handleStatusRequest, parseAppsConfig } from '../../api/status.ts';
 
 describe('parseAppsConfig', () => {
   it('returns unconfigured when env is empty', () => {
@@ -77,5 +78,29 @@ describe('auth helpers', () => {
     const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
     expect(parseCookieHeader(cookie)[SESSION_COOKIE_NAME]).toBe(token);
     expect(isRequestAuthorized(cookie, 'secret', 1_700_000_001_000)).toBe(true);
+  });
+
+  it('serves /api/auth and /api/status via Web Fetch handlers without APPDASH_PASSWORD', async () => {
+    const authRes = await handleAuthRequest(
+      new Request('https://appdash.example/api/auth'),
+      {},
+    );
+    expect(authRes.status).toBe(200);
+    expect(await authRes.json()).toEqual({
+      required: false,
+      authenticated: true,
+    });
+
+    const statusRes = await handleStatusRequest(
+      new Request('https://appdash.example/api/status'),
+      {},
+    );
+    expect(statusRes.status).toBe(200);
+    const body = (await statusRes.json()) as {
+      configured: boolean;
+      hasPlayCredentials: boolean;
+    };
+    expect(body.configured).toBe(false);
+    expect(body.hasPlayCredentials).toBe(false);
   });
 });
