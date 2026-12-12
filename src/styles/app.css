@@ -576,6 +576,114 @@ a:hover {
   white-space: nowrap;
 }
 
+.tile-footer {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+}
+
+.behind-btn {
+  appearance: none;
+  border: 1px solid var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.12s ease, background 0.12s ease;
+}
+
+.behind-btn:hover {
+  filter: brightness(1.06);
+}
+
+.behind-btn.active {
+  background: var(--warning);
+  color: #1c1200;
+}
+
+.diff-panel {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diff-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.diff-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.diff-link {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.diff-close {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.diff-close:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.commit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.commit-item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.commit-sha {
+  font-size: 11px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.commit-subject {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .inspector-section {
   border-top: 1px solid var(--border);
   padding-top: 12px;
@@ -608,6 +716,12 @@ a:hover {
 
 .kv-key {
   color: var(--text-muted);
+}
+
+.kv-val-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .kv-val {
