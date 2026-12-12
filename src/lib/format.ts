@@ -1,0 +1,103 @@
+import type { AppStatus, CiRunSummary, PlayTrackRelease } from './types.ts';
+
+export function formatRelativeTime(
+  isoString: string | null | undefined,
+  nowMs = Date.now(),
+): string {
+  if (!isoString) return '—';
+  const ts = Date.parse(isoString);
+  if (!Number.isFinite(ts)) return '—';
+  const diffSeconds = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSeconds < 45) return 'just now';
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays}d ago`;
+  const diffMonths = Math.floor(diffDays / 30);
+  return `${diffMonths}mo ago`;
+}
+
+export function formatVersionCode(code: number | null | undefined): string {
+  if (code == null || !Number.isFinite(code)) return '—';
+  return `v${code}`;
+}
+
+export function formatPlayStatusLabel(release: PlayTrackRelease): string {
+  switch (release.status) {
+    case 'completed':
+      return 'Live';
+    case 'inProgress':
+      return release.userFraction != null
+        ? `Rollout ${Math.round(release.userFraction * 100)}%`
+        : 'Rolling out';
+    case 'halted':
+      return 'Halted';
+    case 'draft':
+      return 'Draft';
+    default:
+      return release.status;
+  }
+}
+
+export type CiTone = 'running' | 'success' | 'failure' | 'neutral';
+
+export function getCiDisplay(run: CiRunSummary | null): {
+  label: string;
+  tone: CiTone;
+} {
+  if (!run) {
+    return { label: 'No runs', tone: 'neutral' };
+  }
+  if (run.status === 'in_progress') {
+    return { label: 'Building', tone: 'running' };
+  }
+  if (
+    run.status === 'queued' ||
+    run.status === 'waiting' ||
+    run.status === 'pending' ||
+    run.status === 'requested'
+  ) {
+    return { label: 'Queued', tone: 'running' };
+  }
+  switch (run.conclusion) {
+    case 'success':
+      return { label: 'Passed', tone: 'success' };
+    case 'failure':
+    case 'timed_out':
+    case 'startup_failure':
+      return { label: 'Failed', tone: 'failure' };
+    case 'cancelled':
+      return { label: 'Cancelled', tone: 'neutral' };
+    case 'skipped':
+      return { label: 'Skipped', tone: 'neutral' };
+    default:
+      return { label: run.conclusion || run.status, tone: 'neutral' };
+  }
+}
+
+export function getCommitsAheadOfInternal(app: AppStatus): number | null {
+  const mainCode = app.main.versionCode;
+  const internalCode =
+    app.play.tracks.internal?.versionCode ?? app.githubRelease?.versionCode ?? null;
+  if (mainCode == null || internalCode == null) return null;
+  const delta = mainCode - internalCode;
+  return delta > 0 ? delta : 0;
+}
+
+export function appNeedsAttention(app: AppStatus): boolean {
+  if (app.ci.error || app.play.state === 'error') return true;
+  const latest = app.ci.latestRun;
+  if (
+    !app.ci.activeRun &&
+    latest &&
+    (latest.conclusion === 'failure' ||
+      latest.conclusion === 'timed_out' ||
+      latest.conclusion === 'startup_failure')
+  ) {
+    return true;
+  }
+  if (app.play.tracks.internal?.status === 'halted') return true;
+  return false;
+}
