@@ -17,7 +17,7 @@ Copy `.env.example` to `.env.local` for local development, or configure these in
 | Variable | Required | Description |
 | --- | --- | --- |
 | `APPDASH_APPS` | Yes | JSON array of `{ id, name, repo, packageName, workflow?, releaseWorkflow?, playSecretEnv? }`. |
-| `GITHUB_TOKEN` | Recommended | Fine-grained GitHub PAT with read-only **Metadata**, **Contents**, and **Actions** on tracked repos (required for private repos and higher rate limits). |
+| `GITHUB_TOKEN` | Recommended | Fine-grained GitHub PAT with read-only **Metadata**, **Contents**, **Actions**, **Issues**, and **Pull requests** on tracked repos (required for private repos and higher rate limits). |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Recommended | Single-line Google Play service account JSON key with access to the tracked apps. |
 | `APPDASH_PASSWORD` | Optional | Passcode to protect the dashboard with an `HttpOnly` signed session cookie. |
 

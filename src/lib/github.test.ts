@@ -141,6 +141,19 @@ describe('fetchGitHubAppData', () => {
           { status: 200 },
         );
       }
+      if (url.endsWith('/repos/owner/example')) {
+        return new Response(JSON.stringify({ open_issues_count: 7 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/pulls?state=open&per_page=1')) {
+        return new Response(JSON.stringify([{ number: 10 }]), {
+          status: 200,
+          headers: {
+            Link: '<https://api.github.com/repos/owner/example/pulls?state=open&per_page=1&page=2>; rel="last"',
+          },
+        });
+      }
       return new Response('not found', { status: 404 });
     });
 
@@ -162,5 +175,9 @@ describe('fetchGitHubAppData', () => {
     expect(data.latestRun?.versionCode).toBe(119);
     expect(data.latestRun?.conclusion).toBe('failure');
     expect(data.githubRelease?.versionCode).toBe(118);
+    expect(data.githubCounts).toEqual({
+      openIssues: 5,
+      openPullRequests: 2,
+    });
   });
 });

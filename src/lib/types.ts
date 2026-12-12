@@ -58,6 +58,11 @@ export interface GitHubReleaseSummary {
   url: string;
 }
 
+export interface GitHubCountsSummary {
+  openIssues: number | null;
+  openPullRequests: number | null;
+}
+
 export interface AppStatus {
   id: string;
   name: string;
@@ -65,6 +70,8 @@ export interface AppStatus {
   packageName: string;
   repoUrl: string;
   actionsUrl: string;
+  issuesUrl: string;
+  pullsUrl: string;
   playConsoleUrl: string;
   playStoreUrl: string;
   main: MainBranchSummary;
@@ -74,6 +81,7 @@ export interface AppStatus {
     error: string | null;
   };
   githubRelease: GitHubReleaseSummary | null;
+  githubCounts: GitHubCountsSummary;
   play: PlayStatus;
 }
 

@@ -4,16 +4,16 @@
 
 ## What it shows per app
 
-1. **Google Play Internal Beta (primary)**
-   - Latest release `versionCode` (and `versionName` when set) and status (`Live`, `Rollout N%`, `Halted`, `Draft`) from the Google Play Developer API `internal` track.
-   - Commits ahead on `main` (`main` `versionCode - internal versionCode`) when `main` has unreleased commits.
-   - Fallback to the latest GitHub `v<versionCode>` prerelease when Play credentials are not configured.
-2. **Other Google Play tracks**
-   - `production`, `beta` (open testing), and `alpha` (closed testing) `versionCode` and rollout percentage.
+1. **Google Play tracks**
+   - **Public (`production`)**: latest release `versionCode`, `versionName`, and rollout status (`Live`, `Rollout N%`, `Halted`, `Draft`) shown directly on each app row and in the inspector.
+   - **Internal Beta (`internal`)**: latest release `versionCode`, `versionName`, release status, and release notes, with fallback to the latest GitHub `v<versionCode>` prerelease when Play credentials are not configured.
+   - **Other tracks**: `beta` (open testing) and `alpha` (closed testing) in the inspector.
+2. **Open bugs & pull requests**
+   - Open GitHub issue count (excluding pull requests, computed as `repo.open_issues_count - openPullRequests`) and open pull request count per app, plus fleet totals in the summary strip and direct links to the repository's Issues and Pull Requests pages.
 3. **CI status**
    - If a `main` workflow run is currently `in_progress`, `queued`, `waiting`, `pending`, or `requested`, shows that active run and the exact `versionCode` it is building (`git rev-list --count <head_sha>` derived from GitHub's commits API `Link` header `rel="last"`).
    - Otherwise shows the most recent `main` CI run's conclusion (`Passed`, `Failed`, `Cancelled`), its `versionCode`, commit title, short SHA, and relative timestamp.
-   - When an active run exists, also shows the last completed run's conclusion in the card footer.
+   - Compact one-row-per-app ops console grouped into **Active & Behind main** (sorted by urgency) and **Up to date**, with a sticky right-hand detail inspector.
 
 ## Google Play edit safety
 

@@ -14,6 +14,8 @@ function makeApp(
     packageName: `app.${id}`,
     repoUrl: `https://github.com/owner/${id}`,
     actionsUrl: `https://github.com/owner/${id}/actions`,
+    issuesUrl: `https://github.com/owner/${id}/issues`,
+    pullsUrl: `https://github.com/owner/${id}/pulls`,
     playConsoleUrl: `https://play.google.com/console/u/0/developers?q=app.${id}`,
     playStoreUrl: `https://play.google.com/store/apps/details?id=app.${id}`,
     main: {
@@ -47,6 +49,10 @@ function makeApp(
       prerelease: true,
       publishedAt: '2026-12-12T10:05:00Z',
       url: `https://github.com/owner/${id}/releases/tag/v100`,
+    },
+    githubCounts: {
+      openIssues: 0,
+      openPullRequests: 0,
     },
     play: {
       state: 'ok',
