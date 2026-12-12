@@ -101,3 +101,48 @@ export function appNeedsAttention(app: AppStatus): boolean {
   if (app.play.tracks.internal?.status === 'halted') return true;
   return false;
 }
+
+export type DotTone = 'running' | 'failure' | 'warning' | 'success' | 'neutral';
+
+export function getAppDotTone(app: AppStatus): DotTone {
+  if (app.ci.activeRun) return 'running';
+  if (appNeedsAttention(app)) return 'failure';
+  if (app.play.state === 'upload_in_progress') return 'warning';
+  if ((getCommitsAheadOfInternal(app) ?? 0) > 0) return 'warning';
+  if (app.ci.latestRun?.conclusion === 'success') return 'success';
+  return 'neutral';
+}
+
+export function getAppUrgencyRank(app: AppStatus): number {
+  if (app.ci.activeRun) return 0;
+  if (appNeedsAttention(app)) return 1;
+  if (app.play.state === 'upload_in_progress') return 2;
+  if ((getCommitsAheadOfInternal(app) ?? 0) > 0) return 3;
+  return 4;
+}
+
+export function partitionAppsForOps(apps: AppStatus[]): {
+  active: AppStatus[];
+  upToDate: AppStatus[];
+} {
+  const active: AppStatus[] = [];
+  const upToDate: AppStatus[] = [];
+
+  for (const app of apps) {
+    if (getAppUrgencyRank(app) < 4) {
+      active.push(app);
+    } else {
+      upToDate.push(app);
+    }
+  }
+
+  active.sort((a, b) => {
+    const rankDiff = getAppUrgencyRank(a) - getAppUrgencyRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return a.name.localeCompare(b.name);
+  });
+
+  upToDate.sort((a, b) => a.name.localeCompare(b.name));
+
+  return { active, upToDate };
+}
