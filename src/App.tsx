@@ -4,8 +4,10 @@ import {
   formatPlayStatusLabel,
   formatRelativeTime,
   formatVersionCode,
+  getAppDotTone,
   getCiDisplay,
   getCommitsAheadOfInternal,
+  partitionAppsForOps,
 } from './lib/format.ts';
 import type {
   AppStatus,
@@ -19,69 +21,126 @@ type ThemeMode = 'system' | 'light' | 'dark';
 
 const AUTO_REFRESH_MS = 60_000;
 const OTHER_TRACKS: Array<{ key: PlayTrackName; label: string }> = [
-  { key: 'production', label: 'Prod' },
-  { key: 'beta', label: 'Open' },
-  { key: 'alpha', label: 'Closed' },
+  { key: 'production', label: 'Production' },
+  { key: 'beta', label: 'Open (Beta)' },
+  { key: 'alpha', label: 'Closed (Alpha)' },
 ];
 
-function AppCard({ app }: { app: AppStatus }) {
-  const [expanded, setExpanded] = useState(false);
+function AppRow({
+  app,
+  selected,
+  onSelect,
+}: {
+  app: AppStatus;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const dotTone = getAppDotTone(app);
+  const activeRun = app.ci.activeRun;
+  const primaryRun = activeRun ?? app.ci.latestRun;
+  const ciDisplay = app.ci.error
+    ? { label: 'CI error', tone: 'failure' as const }
+    : getCiDisplay(primaryRun);
+  const internalCode =
+    app.play.tracks.internal?.versionCode ?? app.githubRelease?.versionCode ?? null;
 
+  return (
+    <button
+      type="button"
+      className={`ops-row ${selected ? 'selected' : ''}`}
+      onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
+    >
+      <div className="ops-row-left">
+        <span
+          className={`status-dot dot-${dotTone} ${dotTone === 'running' ? 'pulse-dot' : ''}`}
+          aria-hidden="true"
+        />
+        <span className="ops-app-name">{app.name}</span>
+        <span className="ops-app-pkg mono">{app.packageName}</span>
+      </div>
+
+      <div className="ops-row-right">
+        <span className="ops-internal">
+          <span className="ops-internal-label">Internal</span>
+          <strong className="mono">{formatVersionCode(internalCode)}</strong>
+        </span>
+
+        <span className={`badge badge-${ciDisplay.tone}`}>
+          {ciDisplay.tone === 'running' && <span className="pulse-dot" />}
+          {ciDisplay.label}
+          {!app.ci.error && primaryRun?.versionCode != null && (
+            <span className="mono">{formatVersionCode(primaryRun.versionCode)}</span>
+          )}
+        </span>
+      </div>
+    </button>
+  );
+}
+
+function AppInspector({ app }: { app: AppStatus }) {
   const internalTrack = app.play.tracks.internal;
   const activeRun = app.ci.activeRun;
   const latestRun = app.ci.latestRun;
   const primaryRun = activeRun ?? latestRun;
-  const ciDisplay = getCiDisplay(primaryRun);
-  const commitsAhead = getCommitsAheadOfInternal(app);
-  const needsAttention = appNeedsAttention(app);
-
-  const cardClass = [
-    'card',
-    activeRun ? 'building' : '',
-    !activeRun && needsAttention ? 'attention' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const ciDisplay = app.ci.error
+    ? { label: 'CI error', tone: 'failure' as const }
+    : getCiDisplay(primaryRun);
+  const internalCode =
+    internalTrack?.versionCode ?? app.githubRelease?.versionCode ?? null;
 
   return (
-    <article className={cardClass}>
-      <div className="card-header">
-        <div>
-          <h2 className="app-title">{app.name}</h2>
+    <aside className="inspector" aria-label={`${app.name} details`}>
+      <div className="inspector-header">
+        <div className="inspector-title-group">
+          <h2>{app.name}</h2>
           <div className="app-package mono">{app.packageName}</div>
         </div>
-        <div className="header-links">
-          <a
-            className="link-chip"
-            href={app.repoUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            GitHub
-          </a>
-          <a
-            className="link-chip"
-            href={app.actionsUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            CI
-          </a>
-          <a
-            className="link-chip"
-            href={app.playConsoleUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Play
-          </a>
-        </div>
+        <span className={`badge badge-${ciDisplay.tone}`}>
+          {ciDisplay.tone === 'running' && <span className="pulse-dot" />}
+          {ciDisplay.label}
+        </span>
       </div>
 
-      <div className="hero-row">
-        <section className="panel" aria-label="Internal Beta">
-          <div className="panel-label">
-            <span>Internal beta</span>
+      <div className="header-links">
+        <a
+          className="link-chip"
+          href={app.repoUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          GitHub
+        </a>
+        <a
+          className="link-chip"
+          href={app.actionsUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Actions
+        </a>
+        <a
+          className="link-chip"
+          href={app.playConsoleUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Play Console
+        </a>
+        <a
+          className="link-chip"
+          href={app.playStoreUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Store
+        </a>
+      </div>
+
+      <div className="inspector-tiles">
+        <div className="tile">
+          <div className="tile-label">
+            <span>Internal Beta</span>
             {app.play.state === 'ok' && internalTrack && (
               <span
                 className={`badge ${
@@ -105,175 +164,137 @@ function AppCard({ app }: { app: AppStatus }) {
               <span className="badge badge-failure">Play error</span>
             )}
           </div>
-
-          <div className="panel-value">
-            <span className="version-big mono">
-              {formatVersionCode(
-                internalTrack?.versionCode ?? app.githubRelease?.versionCode,
-              )}
-            </span>
+          <div className="tile-value mono">
+            {formatVersionCode(internalCode)}
             {internalTrack?.versionName && (
-              <span className="version-name mono">
-                {internalTrack.versionName}
-              </span>
+              <span className="version-name">{internalTrack.versionName}</span>
             )}
           </div>
-
           {app.play.state === 'error' && app.play.error ? (
-            <div className="error-inline" title={app.play.error}>
-              {app.play.error}
-            </div>
+            <div className="error-inline">{app.play.error}</div>
           ) : app.play.state === 'upload_in_progress' ? (
-            <div className="panel-sub">
-              Skipped Play edit while CI runs
+            <div className="tile-sub">Play edit skipped while CI runs</div>
+          ) : internalCode == null ? (
+            <div className="tile-sub">No release found</div>
+          ) : app.play.cachedAt ? (
+            <div className="tile-sub">
+              Play snapshot {formatRelativeTime(app.play.cachedAt)}
             </div>
-          ) : commitsAhead != null && commitsAhead > 0 ? (
-            <div className="panel-sub">
-              {app.main.url ? (
-                <a href={app.main.url} target="_blank" rel="noreferrer">
-                  <span className="badge badge-warning">
-                    +{commitsAhead} on main ({formatVersionCode(app.main.versionCode)})
-                  </span>
-                </a>
-              ) : (
-                <span className="badge badge-warning">
-                  +{commitsAhead} on main ({formatVersionCode(app.main.versionCode)})
-                </span>
-              )}
+          ) : app.githubRelease ? (
+            <div className="tile-sub">
+              GH {formatRelativeTime(app.githubRelease.publishedAt)}
             </div>
-          ) : commitsAhead === 0 && app.main.versionCode != null ? (
-            <div className="panel-sub">Matches main ({formatVersionCode(app.main.versionCode)})</div>
-          ) : (
-            <div className="panel-sub">
-              {app.githubRelease
-                ? `GH ${app.githubRelease.tagName} · ${formatRelativeTime(app.githubRelease.publishedAt)}`
-                : 'No release found'}
-            </div>
-          )}
-        </section>
+          ) : null}
+        </div>
 
-        <section className="panel" aria-label="CI status">
-          <div className="panel-label">
-            <span>{activeRun ? 'CI active' : 'Latest CI'}</span>
-            <span className={`badge badge-${ciDisplay.tone}`}>
-              {ciDisplay.tone === 'running' && <span className="pulse-dot" />}
-              {ciDisplay.label}
-            </span>
+        <div className="tile">
+          <div className="tile-label">
+            <span>main HEAD</span>
           </div>
+          <div className="tile-value mono">
+            {app.main.url ? (
+              <a href={app.main.url} target="_blank" rel="noreferrer">
+                {formatVersionCode(app.main.versionCode)}
+              </a>
+            ) : (
+              formatVersionCode(app.main.versionCode)
+            )}
+            {app.main.shortSha && (
+              <span className="version-name">{app.main.shortSha}</span>
+            )}
+          </div>
+          <div className="tile-sub" title={app.main.commitTitle ?? undefined}>
+            {app.main.commitTitle || 'Commit unavailable'}
+          </div>
+        </div>
+      </div>
 
-          {app.ci.error ? (
-            <div className="error-inline" title={app.ci.error}>
-              {app.ci.error}
-            </div>
-          ) : primaryRun ? (
-            <>
-              <div className="panel-value">
+      <section className="inspector-section" aria-label="Play tracks">
+        <div className="section-heading">Play tracks &amp; releases</div>
+        <div className="kv-list">
+          {OTHER_TRACKS.map(({ key, label }) => {
+            const track = app.play.tracks[key];
+            return (
+              <div className="kv-row" key={key}>
+                <span className="kv-key">{label}</span>
+                <span className="kv-val mono">
+                  {formatVersionCode(track?.versionCode)}
+                  {track?.userFraction != null && track.status === 'inProgress' && (
+                    <span className="rollout-pct">
+                      {' '}
+                      ({Math.round(track.userFraction * 100)}%)
+                    </span>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+          <div className="kv-row">
+            <span className="kv-key">GitHub release</span>
+            <span className="kv-val mono">
+              {app.githubRelease ? (
                 <a
-                  href={primaryRun.url}
+                  href={app.githubRelease.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="version-big mono"
                 >
-                  {formatVersionCode(primaryRun.versionCode)}
+                  {app.githubRelease.tagName}
                 </a>
-                <span className="version-name mono">{primaryRun.shortSha}</span>
-              </div>
-              <div className="panel-sub" title={primaryRun.commitTitle}>
-                {primaryRun.commitTitle}
-              </div>
-            </>
-          ) : (
-            <div className="panel-sub">No main CI runs yet</div>
-          )}
-        </section>
-      </div>
-
-      <div className="tracks-row">
-        {OTHER_TRACKS.map(({ key, label }) => {
-          const track = app.play.tracks[key];
-          return (
-            <span className="track-chip" key={key}>
-              <span>{label}</span>
-              <strong className="mono">
-                {formatVersionCode(track?.versionCode)}
-              </strong>
-              {track?.userFraction != null && track.status === 'inProgress' && (
-                <span>{Math.round(track.userFraction * 100)}%</span>
+              ) : (
+                '—'
               )}
             </span>
-          );
-        })}
-        {app.githubRelease && (
-          <a
-            className="track-chip"
-            href={app.githubRelease.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <span>GH</span>
-            <strong className="mono">{app.githubRelease.tagName}</strong>
-          </a>
-        )}
-      </div>
-
-      <div className="card-footer">
-        <span>
-          {activeRun && latestRun ? (
-            <>
-              Last CI:{' '}
-              <a href={latestRun.url} target="_blank" rel="noreferrer">
-                {getCiDisplay(latestRun).label}{' '}
-                <span className="mono">
-                  {formatVersionCode(latestRun.versionCode)}
-                </span>
-              </a>{' '}
-              · {formatRelativeTime(latestRun.updatedAt)}
-            </>
-          ) : primaryRun ? (
-            <>
-              {primaryRun.workflow} · {formatRelativeTime(primaryRun.updatedAt)}
-            </>
-          ) : (
-            'No recent CI activity'
-          )}
-        </span>
-
-        <button
-          type="button"
-          className="details-toggle"
-          onClick={() => setExpanded((prev) => !prev)}
-          aria-expanded={expanded}
-        >
-          {expanded ? 'Hide details' : 'Details'}
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="details-box">
-          <div>
-            <strong>main HEAD:</strong>{' '}
-            <span className="mono">
-              {formatVersionCode(app.main.versionCode)}
-            </span>{' '}
-            {app.main.shortSha && (
-              <span className="mono">({app.main.shortSha})</span>
-            )}{' '}
-            {app.main.commitTitle && `— ${app.main.commitTitle}`}
           </div>
-          {internalTrack?.releaseNotes && (
-            <div>
-              <strong>Internal beta notes:</strong>
-              <pre className="notes-pre">{internalTrack.releaseNotes}</pre>
-            </div>
-          )}
-          {app.play.cachedAt && (
-            <div>
-              Play snapshot: {formatRelativeTime(app.play.cachedAt)}
-            </div>
-          )}
         </div>
+      </section>
+
+      <section className="inspector-section" aria-label="CI details">
+        <div className="section-heading">
+          {activeRun ? 'Active CI run' : 'Latest CI run'}
+        </div>
+        {app.ci.error ? (
+          <div className="error-inline">{app.ci.error}</div>
+        ) : primaryRun ? (
+          <div className="ci-detail">
+            <div className="ci-detail-top">
+              <a
+                href={primaryRun.url}
+                target="_blank"
+                rel="noreferrer"
+                className="mono ci-run-link"
+              >
+                {formatVersionCode(primaryRun.versionCode)} · {primaryRun.shortSha}
+              </a>
+              <span className="tile-sub">
+                {primaryRun.workflow} · {formatRelativeTime(primaryRun.updatedAt)}
+              </span>
+            </div>
+            <div className="ci-commit-title">{primaryRun.commitTitle}</div>
+            {activeRun && latestRun && (
+              <div className="tile-sub">
+                Previous:{' '}
+                <a href={latestRun.url} target="_blank" rel="noreferrer">
+                  {getCiDisplay(latestRun).label}{' '}
+                  <span className="mono">
+                    {formatVersionCode(latestRun.versionCode)}
+                  </span>
+                </a>{' '}
+                · {formatRelativeTime(latestRun.updatedAt)}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="tile-sub">No main CI runs yet</div>
+        )}
+      </section>
+
+      {internalTrack?.releaseNotes && (
+        <section className="inspector-section" aria-label="Release notes">
+          <div className="section-heading">Internal beta notes</div>
+          <pre className="notes-pre">{internalTrack.releaseNotes}</pre>
+        </section>
       )}
-    </article>
+    </aside>
   );
 }
 
@@ -290,6 +311,7 @@ export function App() {
 
   const [filter, setFilter] = useState<FilterMode>('all');
   const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [theme, setTheme] = useState<ThemeMode>('system');
 
@@ -304,8 +326,6 @@ export function App() {
   const loadStatus = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
       setRefreshing(true);
-    } else {
-      setLoading((prev) => prev);
     }
     try {
       const res = await fetch(
@@ -436,6 +456,23 @@ export function App() {
     });
   }, [data, filter, query]);
 
+  const grouped = useMemo(
+    () => partitionAppsForOps(visibleApps),
+    [visibleApps],
+  );
+
+  const orderedVisible = useMemo(
+    () => [...grouped.active, ...grouped.upToDate],
+    [grouped],
+  );
+
+  const selectedApp = useMemo(() => {
+    if (orderedVisible.length === 0) return null;
+    return (
+      orderedVisible.find((a) => a.id === selectedId) ?? orderedVisible[0]
+    );
+  }, [orderedVisible, selectedId]);
+
   if (auth && auth.required && !auth.authenticated) {
     return (
       <main className="auth-wrap">
@@ -514,7 +551,11 @@ export function App() {
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
           {auth?.required && (
-            <button type="button" className="btn" onClick={() => void handleLogout()}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleLogout()}
+            >
               Sign out
             </button>
           )}
@@ -534,7 +575,9 @@ export function App() {
               <strong>{counts.total}</strong> apps
             </span>
             <span className="metric">
-              <span className="badge badge-running">{counts.building} building</span>
+              <span className="badge badge-running">
+                {counts.building} building
+              </span>
             </span>
             <span className="metric">
               <span
@@ -613,13 +656,45 @@ APPDASH_PASSWORD=optional-passcode`}</pre>
             />
           </div>
 
-          {visibleApps.length === 0 ? (
+          {orderedVisible.length === 0 ? (
             <div className="empty-state">No apps match the current filter.</div>
           ) : (
-            <main className="grid">
-              {visibleApps.map((app) => (
-                <AppCard key={app.id} app={app} />
-              ))}
+            <main className="ops-layout">
+              <div className="ops-lists">
+                {grouped.active.length > 0 && (
+                  <section className="ops-group" aria-label="Active and behind main">
+                    <div className="ops-group-header">
+                      Active &amp; Behind main ({grouped.active.length})
+                    </div>
+                    {grouped.active.map((app) => (
+                      <AppRow
+                        key={app.id}
+                        app={app}
+                        selected={selectedApp?.id === app.id}
+                        onSelect={() => setSelectedId(app.id)}
+                      />
+                    ))}
+                  </section>
+                )}
+
+                {grouped.upToDate.length > 0 && (
+                  <section className="ops-group" aria-label="Up to date">
+                    <div className="ops-group-header">
+                      Up to date ({grouped.upToDate.length})
+                    </div>
+                    {grouped.upToDate.map((app) => (
+                      <AppRow
+                        key={app.id}
+                        app={app}
+                        selected={selectedApp?.id === app.id}
+                        onSelect={() => setSelectedId(app.id)}
+                      />
+                    ))}
+                  </section>
+                )}
+              </div>
+
+              {selectedApp && <AppInspector app={selectedApp} />}
             </main>
           )}
         </>

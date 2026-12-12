@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { getAppDotTone, partitionAppsForOps } from './format.ts';
+import type { AppStatus } from './types.ts';
+
+function makeApp(
+  id: string,
+  name: string,
+  overrides: Partial<AppStatus> = {},
+): AppStatus {
+  return {
+    id,
+    name,
+    repo: `owner/${id}`,
+    packageName: `app.${id}`,
+    repoUrl: `https://github.com/owner/${id}`,
+    actionsUrl: `https://github.com/owner/${id}/actions`,
+    playConsoleUrl: `https://play.google.com/console/u/0/developers?q=app.${id}`,
+    playStoreUrl: `https://play.google.com/store/apps/details?id=app.${id}`,
+    main: {
+      versionCode: 100,
+      shortSha: 'abc1234',
+      commitTitle: 'Update app',
+      committedAt: '2026-12-12T10:00:00Z',
+      url: `https://github.com/owner/${id}/commit/abc1234`,
+    },
+    ci: {
+      activeRun: null,
+      latestRun: {
+        id: 1,
+        workflow: 'ci',
+        status: 'completed',
+        conclusion: 'success',
+        headSha: 'abc1234567890',
+        shortSha: 'abc1234',
+        commitTitle: 'Update app',
+        versionCode: 100,
+        url: `https://github.com/owner/${id}/actions/runs/1`,
+        createdAt: '2026-12-12T10:00:00Z',
+        updatedAt: '2026-12-12T10:05:00Z',
+      },
+      error: null,
+    },
+    githubRelease: {
+      tagName: 'v100',
+      versionCode: 100,
+      name: 'versionCode 100',
+      prerelease: true,
+      publishedAt: '2026-12-12T10:05:00Z',
+      url: `https://github.com/owner/${id}/releases/tag/v100`,
+    },
+    play: {
+      state: 'ok',
+      tracks: {
+        internal: {
+          track: 'internal',
+          versionCode: 100,
+          versionCodes: [100],
+          versionName: '1.0.0',
+          status: 'completed',
+          userFraction: null,
+          releaseNotes: null,
+        },
+      },
+      error: null,
+      cachedAt: '2026-12-12T10:06:00Z',
+    },
+    ...overrides,
+  };
+}
+
+describe('partitionAppsForOps', () => {
+  it('partitions active/failing/behind apps ahead of up-to-date apps in urgency order', () => {
+    const syncedZ = makeApp('z', 'Zeta');
+    const syncedA = makeApp('a', 'Alpha');
+    const behind = makeApp('behind', 'Behind', {
+      main: {
+        versionCode: 105,
+        shortSha: 'bbb1234',
+        commitTitle: 'Ahead commit',
+        committedAt: '2026-12-12T11:00:00Z',
+        url: null,
+      },
+    });
+    const failed = makeApp('failed', 'Failed', {
+      ci: {
+        activeRun: null,
+        latestRun: {
+          id: 2,
+          workflow: 'ci',
+          status: 'completed',
+          conclusion: 'failure',
+          headSha: 'fff1234567890',
+          shortSha: 'fff1234',
+          commitTitle: 'Broken build',
+          versionCode: 100,
+          url: 'https://github.com/owner/failed/actions/runs/2',
+          createdAt: '2026-12-12T11:00:00Z',
+          updatedAt: '2026-12-12T11:05:00Z',
+        },
+        error: null,
+      },
+    });
+    const building = makeApp('building', 'Building', {
+      ci: {
+        activeRun: {
+          id: 3,
+          workflow: 'ci',
+          status: 'in_progress',
+          conclusion: null,
+          headSha: 'ccc1234567890',
+          shortSha: 'ccc1234',
+          commitTitle: 'In progress',
+          versionCode: 101,
+          url: 'https://github.com/owner/building/actions/runs/3',
+          createdAt: '2026-12-12T12:00:00Z',
+          updatedAt: '2026-12-12T12:01:00Z',
+        },
+        latestRun: null,
+        error: null,
+      },
+    });
+
+    const { active, upToDate } = partitionAppsForOps([
+      syncedZ,
+      behind,
+      syncedA,
+      failed,
+      building,
+    ]);
+
+    expect(active.map((a) => a.id)).toEqual(['building', 'failed', 'behind']);
+    expect(upToDate.map((a) => a.id)).toEqual(['a', 'z']);
+    expect(getAppDotTone(building)).toBe('running');
+    expect(getAppDotTone(failed)).toBe('failure');
+    expect(getAppDotTone(behind)).toBe('warning');
+    expect(getAppDotTone(syncedA)).toBe('success');
+  });
+});
