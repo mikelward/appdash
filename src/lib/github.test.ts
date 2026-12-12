@@ -1,0 +1,166 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  fetchGitHubAppData,
+  parseLastPageFromLinkHeader,
+  parsePrereleaseVersionCode,
+  selectActiveAndLatestRuns,
+} from './github.ts';
+
+describe('parseLastPageFromLinkHeader', () => {
+  it('extracts page number from rel="last"', () => {
+    const header =
+      '<https://api.github.com/repositories/123/commits?sha=main&per_page=1&page=2>; rel="next", <https://api.github.com/repositories/123/commits?sha=main&per_page=1&page=2004>; rel="last"';
+    expect(parseLastPageFromLinkHeader(header)).toBe(2004);
+  });
+
+  it('returns null when rel="last" is missing or header is null', () => {
+    expect(parseLastPageFromLinkHeader(null)).toBeNull();
+    expect(
+      parseLastPageFromLinkHeader(
+        '<https://api.github.com/repositories/123/commits?per_page=1&page=1>; rel="first"',
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('parsePrereleaseVersionCode', () => {
+  it('parses v<digits> tags and ignores semver or arbitrary tags', () => {
+    expect(parsePrereleaseVersionCode('v1998')).toBe(1998);
+    expect(parsePrereleaseVersionCode('v1')).toBe(1);
+    expect(parsePrereleaseVersionCode('v1.2.3')).toBeNull();
+    expect(parsePrereleaseVersionCode('latest')).toBeNull();
+  });
+});
+
+describe('selectActiveAndLatestRuns', () => {
+  it('returns active run separately from latest completed run', () => {
+    const runs = [
+      {
+        id: 1,
+        status: 'completed',
+        conclusion: 'success',
+        head_sha: 'aaa1111',
+        html_url: 'https://github.com/o/r/actions/runs/1',
+        created_at: '2026-12-12T10:00:00Z',
+        updated_at: '2026-12-12T10:15:00Z',
+      },
+      {
+        id: 2,
+        status: 'in_progress',
+        conclusion: null,
+        head_sha: 'bbb2222',
+        html_url: 'https://github.com/o/r/actions/runs/2',
+        created_at: '2026-12-12T11:00:00Z',
+        updated_at: '2026-12-12T11:05:00Z',
+      },
+    ];
+    const picked = selectActiveAndLatestRuns(runs);
+    expect(picked.active?.id).toBe(2);
+    expect(picked.latest?.id).toBe(1);
+  });
+});
+
+describe('fetchGitHubAppData', () => {
+  it('resolves active run versionCode, main HEAD, release, and uploadInProgress', async () => {
+    const mockFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('/actions/workflows/ci.yml/runs')) {
+        return new Response(
+          JSON.stringify({
+            workflow_runs: [
+              {
+                id: 50,
+                name: 'ci',
+                status: 'in_progress',
+                conclusion: null,
+                head_sha: 'abcdef1234567890',
+                display_title: 'Improve widget refresh',
+                html_url: 'https://github.com/owner/example/actions/runs/50',
+                created_at: '2026-12-12T12:00:00Z',
+                updated_at: '2026-12-12T12:04:00Z',
+              },
+              {
+                id: 49,
+                name: 'ci',
+                status: 'completed',
+                conclusion: 'failure',
+                head_sha: '1111111234567890',
+                display_title: 'Fix crash on startup',
+                html_url: 'https://github.com/owner/example/actions/runs/49',
+                created_at: '2026-12-12T11:00:00Z',
+                updated_at: '2026-12-12T11:10:00Z',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/commits?sha=main')) {
+        return new Response(
+          JSON.stringify([
+            {
+              sha: 'abcdef1234567890',
+              html_url: 'https://github.com/owner/example/commit/abcdef1',
+              commit: {
+                message: 'Improve widget refresh\n\nDetails',
+                committer: { date: '2026-12-12T11:59:00Z' },
+              },
+            },
+          ]),
+          {
+            status: 200,
+            headers: {
+              Link: '<https://api.github.com/repos/owner/example/commits?sha=main&per_page=1&page=120>; rel="last"',
+            },
+          },
+        );
+      }
+      if (url.includes('/commits?sha=1111111234567890')) {
+        return new Response(
+          JSON.stringify([{ sha: '1111111234567890', html_url: '', commit: { message: 'Fix crash' } }]),
+          {
+            status: 200,
+            headers: {
+              Link: '<https://api.github.com/repos/owner/example/commits?sha=1111111234567890&per_page=1&page=119>; rel="last"',
+            },
+          },
+        );
+      }
+      if (url.includes('/releases')) {
+        return new Response(
+          JSON.stringify([
+            {
+              tag_name: 'v118',
+              name: 'versionCode 118',
+              prerelease: true,
+              draft: false,
+              published_at: '2026-12-11T09:00:00Z',
+              html_url: 'https://github.com/owner/example/releases/tag/v118',
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const data = await fetchGitHubAppData(
+      {
+        id: 'example',
+        name: 'Example',
+        repo: 'owner/example',
+        packageName: 'app.example',
+      },
+      'test-token',
+      mockFetch as unknown as typeof fetch,
+    );
+
+    expect(data.error).toBeNull();
+    expect(data.uploadInProgress).toBe(true);
+    expect(data.main.versionCode).toBe(120);
+    expect(data.activeRun?.versionCode).toBe(120);
+    expect(data.latestRun?.versionCode).toBe(119);
+    expect(data.latestRun?.conclusion).toBe('failure');
+    expect(data.githubRelease?.versionCode).toBe(118);
+  });
+});
