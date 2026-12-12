@@ -98,3 +98,22 @@ export interface AuthStatusResponse {
   required: boolean;
   authenticated: boolean;
 }
+
+export interface UnreleasedCommit {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  url: string;
+  date: string | null;
+}
+
+export interface UnreleasedCommitsResponse {
+  appId: string;
+  repo: string;
+  fromVersionCode: number | null;
+  total: number;
+  commits: UnreleasedCommit[];
+  source: 'compare' | 'commits';
+  compareUrl: string;
+  truncated: boolean;
+}

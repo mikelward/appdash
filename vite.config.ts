@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { handleAuthRequest } from './api/auth.ts';
+import { handleCommitsRequest } from './api/commits.ts';
 import { handleStatusRequest } from './api/status.ts';
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
@@ -64,6 +65,11 @@ function localApiPlugin(env: Record<string, string | undefined>): Plugin {
         if (url.pathname === '/api/status') {
           const webReq = await toWebRequest(req);
           await sendWebResponse(res, await handleStatusRequest(webReq, env));
+          return;
+        }
+        if (url.pathname === '/api/commits') {
+          const webReq = await toWebRequest(req);
+          await sendWebResponse(res, await handleCommitsRequest(webReq, env));
           return;
         }
 

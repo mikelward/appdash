@@ -14,6 +14,7 @@ import type {
   AuthStatusResponse,
   PlayTrackName,
   StatusResponse,
+  UnreleasedCommitsResponse,
 } from './lib/types.ts';
 
 type FilterMode = 'all' | 'building' | 'attention' | 'behind';
@@ -113,6 +114,46 @@ function AppRow({
   );
 }
 
+interface DiffTarget {
+  key: string;
+  label: string;
+  fromVersionCode: number;
+  count: number;
+}
+
+function getBehindCount(
+  mainCode: number | null | undefined,
+  trackCode: number | null | undefined,
+): number | null {
+  if (mainCode == null || trackCode == null) return null;
+  const delta = mainCode - trackCode;
+  return delta > 0 ? delta : 0;
+}
+
+function BehindButton({
+  count,
+  active,
+  label,
+  onClick,
+}: {
+  count: number;
+  active: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`behind-btn mono ${active ? 'active' : ''}`}
+      onClick={onClick}
+      aria-expanded={active}
+      title={`Show commits not yet released to ${label}`}
+    >
+      {count} behind
+    </button>
+  );
+}
+
 function AppInspector({ app }: { app: AppStatus }) {
   const publicTrack = app.play.tracks.production;
   const internalTrack = app.play.tracks.internal;
@@ -126,6 +167,77 @@ function AppInspector({ app }: { app: AppStatus }) {
     internalTrack?.versionCode ?? app.githubRelease?.versionCode ?? null;
   const openBugs = app.githubCounts.openIssues;
   const openPrs = app.githubCounts.openPullRequests;
+
+  const publicBehind = getBehindCount(app.main.versionCode, publicTrack?.versionCode);
+  const internalBehind = getBehindCount(app.main.versionCode, internalCode);
+
+  const [activeDiff, setActiveDiff] = useState<DiffTarget | null>(null);
+  const [diffCache, setDiffCache] = useState<
+    Record<string, UnreleasedCommitsResponse>
+  >({});
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffError, setDiffError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveDiff(null);
+    setDiffError(null);
+    setDiffLoading(false);
+  }, [app.id]);
+
+  const toggleDiff = useCallback(
+    async (target: DiffTarget) => {
+      if (activeDiff?.key === target.key) {
+        setActiveDiff(null);
+        setDiffError(null);
+        return;
+      }
+
+      setActiveDiff(target);
+      setDiffError(null);
+
+      const cacheKey = `${app.id}:${target.fromVersionCode}:${app.main.versionCode ?? ''}`;
+      if (diffCache[cacheKey]) {
+        setDiffLoading(false);
+        return;
+      }
+
+      setDiffLoading(true);
+      try {
+        const params = new URLSearchParams({
+          appId: app.id,
+          from: String(target.fromVersionCode),
+          count: String(target.count),
+        });
+        const res = await fetch(`/api/commits?${params.toString()}`, {
+          credentials: 'same-origin',
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(body.error || `Server returned ${res.status}`);
+        }
+        const payload = (await res.json()) as UnreleasedCommitsResponse;
+        setDiffCache((prev) => ({ ...prev, [cacheKey]: payload }));
+      } catch (err) {
+        setDiffError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to load unreleased commits',
+        );
+      } finally {
+        setDiffLoading(false);
+      }
+    },
+    [activeDiff?.key, app.id, app.main.versionCode, diffCache],
+  );
+
+  const activeDiffCacheKey = activeDiff
+    ? `${app.id}:${activeDiff.fromVersionCode}:${app.main.versionCode ?? ''}`
+    : null;
+  const activeDiffData = activeDiffCacheKey
+    ? diffCache[activeDiffCacheKey]
+    : null;
 
   return (
     <aside className="inspector" aria-label={`${app.name} details`}>
@@ -217,14 +329,34 @@ function AppInspector({ app }: { app: AppStatus }) {
               <span className="version-name">{publicTrack.versionName}</span>
             )}
           </div>
-          <div className="tile-sub">
-            {publicTrack
-              ? 'Production track'
-              : app.play.state === 'unconfigured'
-                ? 'Configure Play API'
-                : app.play.state === 'upload_in_progress'
-                  ? 'Skipped while CI runs'
-                  : 'Not on production'}
+          <div className="tile-footer">
+            {publicBehind != null &&
+            publicBehind > 0 &&
+            publicTrack?.versionCode != null ? (
+              <BehindButton
+                count={publicBehind}
+                active={activeDiff?.key === 'production'}
+                label="Public"
+                onClick={() =>
+                  void toggleDiff({
+                    key: 'production',
+                    label: 'Public',
+                    fromVersionCode: publicTrack.versionCode!,
+                    count: publicBehind,
+                  })
+                }
+              />
+            ) : (
+              <span className="tile-sub">
+                {publicTrack
+                  ? 'Up to date'
+                  : app.play.state === 'unconfigured'
+                    ? 'Configure Play API'
+                    : app.play.state === 'upload_in_progress'
+                      ? 'Skipped while CI runs'
+                      : 'Not on production'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -262,21 +394,113 @@ function AppInspector({ app }: { app: AppStatus }) {
           </div>
           {app.play.state === 'error' && app.play.error ? (
             <div className="error-inline">{app.play.error}</div>
-          ) : app.play.state === 'upload_in_progress' ? (
-            <div className="tile-sub">Play edit skipped while CI runs</div>
-          ) : internalCode == null ? (
-            <div className="tile-sub">No release found</div>
-          ) : app.play.cachedAt ? (
-            <div className="tile-sub">
-              Play snapshot {formatRelativeTime(app.play.cachedAt)}
+          ) : (
+            <div className="tile-footer">
+              {internalBehind != null &&
+              internalBehind > 0 &&
+              internalCode != null ? (
+                <BehindButton
+                  count={internalBehind}
+                  active={activeDiff?.key === 'internal'}
+                  label="Internal Beta"
+                  onClick={() =>
+                    void toggleDiff({
+                      key: 'internal',
+                      label: 'Internal Beta',
+                      fromVersionCode: internalCode,
+                      count: internalBehind,
+                    })
+                  }
+                />
+              ) : (
+                <span className="tile-sub">
+                  {app.play.state === 'upload_in_progress'
+                    ? 'Play edit skipped while CI runs'
+                    : internalCode == null
+                      ? 'No release found'
+                      : app.play.cachedAt
+                        ? `Up to date · ${formatRelativeTime(app.play.cachedAt)}`
+                        : app.githubRelease
+                          ? `Up to date · GH ${formatRelativeTime(app.githubRelease.publishedAt)}`
+                          : 'Up to date'}
+                </span>
+              )}
             </div>
-          ) : app.githubRelease ? (
-            <div className="tile-sub">
-              GH {formatRelativeTime(app.githubRelease.publishedAt)}
-            </div>
-          ) : null}
+          )}
         </div>
       </div>
+
+      {activeDiff && (
+        <section
+          className="diff-panel"
+          aria-label={`Unreleased commits for ${activeDiff.label}`}
+        >
+          <div className="diff-panel-header">
+            <span className="section-heading">
+              Unreleased to {activeDiff.label} ({activeDiffData?.total ?? activeDiff.count})
+            </span>
+            <div className="diff-panel-actions">
+              {activeDiffData?.compareUrl && (
+                <a
+                  className="diff-link"
+                  href={activeDiffData.compareUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  GitHub ↗
+                </a>
+              )}
+              <button
+                type="button"
+                className="diff-close"
+                onClick={() => setActiveDiff(null)}
+                aria-label="Close unreleased commits"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          {diffLoading && !activeDiffData ? (
+            <div className="tile-sub">Loading commits…</div>
+          ) : diffError ? (
+            <div className="error-inline">{diffError}</div>
+          ) : activeDiffData && activeDiffData.commits.length > 0 ? (
+            <>
+              <ul className="commit-list">
+                {activeDiffData.commits.map((commit) => (
+                  <li key={commit.sha} className="commit-item">
+                    <a
+                      className="commit-sha mono"
+                      href={commit.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {commit.shortSha}
+                    </a>
+                    <span className="commit-subject">{commit.subject}</span>
+                  </li>
+                ))}
+              </ul>
+              {activeDiffData.truncated && (
+                <div className="tile-sub">
+                  Showing latest {activeDiffData.commits.length} of{' '}
+                  {activeDiffData.total}.{' '}
+                  <a
+                    href={activeDiffData.compareUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View all on GitHub
+                  </a>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="tile-sub">No unreleased commits found.</div>
+          )}
+        </section>
+      )}
 
       <section className="inspector-section" aria-label="Tracks and repository status">
         <div className="section-heading">Tracks &amp; repo</div>
@@ -296,35 +520,89 @@ function AppInspector({ app }: { app: AppStatus }) {
           </div>
           {SECONDARY_TRACKS.map(({ key, label }) => {
             const track = app.play.tracks[key];
+            const trackBehind = getBehindCount(
+              app.main.versionCode,
+              track?.versionCode,
+            );
             return (
               <div className="kv-row" key={key}>
                 <span className="kv-key">{label}</span>
-                <span className="kv-val mono">
-                  {formatVersionCode(track?.versionCode)}
-                  {track?.userFraction != null && track.status === 'inProgress' && (
-                    <span className="rollout-pct">
-                      {' '}
-                      ({Math.round(track.userFraction * 100)}%)
-                    </span>
-                  )}
+                <span className="kv-val-group">
+                  {trackBehind != null &&
+                    trackBehind > 0 &&
+                    track?.versionCode != null && (
+                      <BehindButton
+                        count={trackBehind}
+                        active={activeDiff?.key === key}
+                        label={label}
+                        onClick={() =>
+                          void toggleDiff({
+                            key,
+                            label,
+                            fromVersionCode: track.versionCode!,
+                            count: trackBehind,
+                          })
+                        }
+                      />
+                    )}
+                  <span className="kv-val mono">
+                    {formatVersionCode(track?.versionCode)}
+                    {track?.userFraction != null &&
+                      track.status === 'inProgress' && (
+                        <span className="rollout-pct">
+                          {' '}
+                          ({Math.round(track.userFraction * 100)}%)
+                        </span>
+                      )}
+                  </span>
                 </span>
               </div>
             );
           })}
           <div className="kv-row">
             <span className="kv-key">GitHub release</span>
-            <span className="kv-val mono">
-              {app.githubRelease ? (
-                <a
-                  href={app.githubRelease.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {app.githubRelease.tagName}
-                </a>
-              ) : (
-                '—'
-              )}
+            <span className="kv-val-group">
+              {(() => {
+                const ghBehind = getBehindCount(
+                  app.main.versionCode,
+                  app.githubRelease?.versionCode,
+                );
+                if (
+                  ghBehind != null &&
+                  ghBehind > 0 &&
+                  app.githubRelease?.versionCode != null
+                ) {
+                  return (
+                    <BehindButton
+                      count={ghBehind}
+                      active={activeDiff?.key === 'githubRelease'}
+                      label="GitHub release"
+                      onClick={() =>
+                        void toggleDiff({
+                          key: 'githubRelease',
+                          label: 'GitHub release',
+                          fromVersionCode: app.githubRelease!.versionCode!,
+                          count: ghBehind,
+                        })
+                      }
+                    />
+                  );
+                }
+                return null;
+              })()}
+              <span className="kv-val mono">
+                {app.githubRelease ? (
+                  <a
+                    href={app.githubRelease.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {app.githubRelease.tagName}
+                  </a>
+                ) : (
+                  '—'
+                )}
+              </span>
             </span>
           </div>
           <div className="kv-row">
