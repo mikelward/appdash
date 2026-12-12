@@ -385,24 +385,50 @@ a:hover {
 .ops-row-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
   font-size: 12px;
 }
 
-.ops-internal {
+.ops-metric {
   display: inline-flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px;
+  white-space: nowrap;
 }
 
-.ops-internal-label {
+.ops-metric-label {
   color: var(--text-subtle);
   font-size: 11px;
 }
 
+.ops-count {
+  font-size: 12px;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.ops-count.has-items {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ops-count-unit {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-subtle);
+}
+
+@media (max-width: 720px) {
+  .ops-public,
+  .ops-count {
+    display: none;
+  }
+}
+
 @media (max-width: 520px) {
-  .ops-internal-label {
+  .ops-metric-label {
     display: none;
   }
 }

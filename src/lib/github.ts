@@ -1,6 +1,7 @@
 import type {
   AppConfig,
   CiRunSummary,
+  GitHubCountsSummary,
   GitHubReleaseSummary,
   MainBranchSummary,
 } from './types.ts';
@@ -58,6 +59,7 @@ export interface GitHubAppData {
   activeRun: CiRunSummary | null;
   latestRun: CiRunSummary | null;
   githubRelease: GitHubReleaseSummary | null;
+  githubCounts: GitHubCountsSummary;
   uploadInProgress: boolean;
   error: string | null;
 }
@@ -231,6 +233,53 @@ function toCiRunSummary(
   };
 }
 
+export async function fetchGitHubCounts(
+  repo: string,
+  token?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GitHubCountsSummary> {
+  const [repoRes, pullsRes] = await Promise.all([
+    fetchImpl(`${GITHUB_API}/repos/${repo}`, { headers: githubHeaders(token) }),
+    fetchImpl(`${GITHUB_API}/repos/${repo}/pulls?state=open&per_page=1`, {
+      headers: githubHeaders(token),
+    }),
+  ]);
+
+  let openPullRequests: number | null = null;
+  if (pullsRes.ok) {
+    const lastPage = parseLastPageFromLinkHeader(pullsRes.headers.get('link'));
+    if (lastPage != null) {
+      openPullRequests = lastPage;
+    } else {
+      const pulls = (await pullsRes.json()) as unknown[];
+      openPullRequests = Array.isArray(pulls) ? pulls.length : 0;
+    }
+  } else {
+    console.error(
+      `appdash: GitHub pulls API returned ${pullsRes.status} for ${repo}`,
+    );
+  }
+
+  let openIssues: number | null = null;
+  if (repoRes.ok) {
+    const repoData = (await repoRes.json()) as {
+      open_issues_count?: number;
+    };
+    if (
+      typeof repoData.open_issues_count === 'number' &&
+      openPullRequests != null
+    ) {
+      openIssues = Math.max(0, repoData.open_issues_count - openPullRequests);
+    }
+  } else {
+    console.error(
+      `appdash: GitHub repo API returned ${repoRes.status} for ${repo}`,
+    );
+  }
+
+  return { openIssues, openPullRequests };
+}
+
 export async function fetchGitHubAppData(
   app: AppConfig,
   token?: string,
@@ -242,12 +291,16 @@ export async function fetchGitHubAppData(
     : [workflow];
 
   try {
-    const [runLists, mainInfo, githubRelease] = await Promise.all([
+    const [runLists, mainInfo, githubRelease, githubCounts] = await Promise.all([
       Promise.all(
         workflows.map((wf) => fetchWorkflowRuns(app.repo, wf, token, fetchImpl)),
       ),
       fetchCommitCountAndHead(app.repo, 'main', token, fetchImpl),
       fetchLatestGitHubRelease(app.repo, token, fetchImpl),
+      fetchGitHubCounts(app.repo, token, fetchImpl).catch((err) => {
+        console.error(`appdash: open issues/PRs count failed for ${app.id}`, err);
+        return { openIssues: null, openPullRequests: null };
+      }),
     ]);
 
     const allRuns = runLists.flat();
@@ -299,6 +352,7 @@ export async function fetchGitHubAppData(
         ? toCiRunSummary(latest, shaVersionCodes.get(latest.head_sha) ?? null, workflow)
         : null,
       githubRelease,
+      githubCounts,
       uploadInProgress,
       error: null,
     };
@@ -316,6 +370,7 @@ export async function fetchGitHubAppData(
       activeRun: null,
       latestRun: null,
       githubRelease: null,
+      githubCounts: { openIssues: null, openPullRequests: null },
       uploadInProgress: false,
       error: message,
     };

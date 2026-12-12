@@ -20,11 +20,14 @@ type FilterMode = 'all' | 'building' | 'attention' | 'behind';
 type ThemeMode = 'system' | 'light' | 'dark';
 
 const AUTO_REFRESH_MS = 60_000;
-const OTHER_TRACKS: Array<{ key: PlayTrackName; label: string }> = [
-  { key: 'production', label: 'Production' },
+const SECONDARY_TRACKS: Array<{ key: PlayTrackName; label: string }> = [
   { key: 'beta', label: 'Open (Beta)' },
   { key: 'alpha', label: 'Closed (Alpha)' },
 ];
+
+function formatCount(n: number | null | undefined): string {
+  return n == null ? '—' : String(n);
+}
 
 function AppRow({
   app,
@@ -41,8 +44,11 @@ function AppRow({
   const ciDisplay = app.ci.error
     ? { label: 'CI error', tone: 'failure' as const }
     : getCiDisplay(primaryRun);
+  const publicTrack = app.play.tracks.production;
   const internalCode =
     app.play.tracks.internal?.versionCode ?? app.githubRelease?.versionCode ?? null;
+  const openBugs = app.githubCounts.openIssues;
+  const openPrs = app.githubCounts.openPullRequests;
 
   return (
     <button
@@ -61,9 +67,38 @@ function AppRow({
       </div>
 
       <div className="ops-row-right">
-        <span className="ops-internal">
-          <span className="ops-internal-label">Internal</span>
+        <span className="ops-metric ops-public">
+          <span className="ops-metric-label">Public</span>
+          <strong className="mono">
+            {formatVersionCode(publicTrack?.versionCode)}
+          </strong>
+          {publicTrack?.userFraction != null &&
+            publicTrack.status === 'inProgress' && (
+              <span className="rollout-pct">
+                {Math.round(publicTrack.userFraction * 100)}%
+              </span>
+            )}
+        </span>
+
+        <span className="ops-metric">
+          <span className="ops-metric-label">Internal</span>
           <strong className="mono">{formatVersionCode(internalCode)}</strong>
+        </span>
+
+        <span
+          className={`ops-count mono ${openBugs != null && openBugs > 0 ? 'has-items' : ''}`}
+          title="Open bugs / issues"
+        >
+          {formatCount(openBugs)}{' '}
+          <span className="ops-count-unit">{openBugs === 1 ? 'bug' : 'bugs'}</span>
+        </span>
+
+        <span
+          className={`ops-count mono ${openPrs != null && openPrs > 0 ? 'has-items' : ''}`}
+          title="Open pull requests"
+        >
+          {formatCount(openPrs)}{' '}
+          <span className="ops-count-unit">{openPrs === 1 ? 'PR' : 'PRs'}</span>
         </span>
 
         <span className={`badge badge-${ciDisplay.tone}`}>
@@ -79,6 +114,7 @@ function AppRow({
 }
 
 function AppInspector({ app }: { app: AppStatus }) {
+  const publicTrack = app.play.tracks.production;
   const internalTrack = app.play.tracks.internal;
   const activeRun = app.ci.activeRun;
   const latestRun = app.ci.latestRun;
@@ -88,6 +124,8 @@ function AppInspector({ app }: { app: AppStatus }) {
     : getCiDisplay(primaryRun);
   const internalCode =
     internalTrack?.versionCode ?? app.githubRelease?.versionCode ?? null;
+  const openBugs = app.githubCounts.openIssues;
+  const openPrs = app.githubCounts.openPullRequests;
 
   return (
     <aside className="inspector" aria-label={`${app.name} details`}>
@@ -121,6 +159,22 @@ function AppInspector({ app }: { app: AppStatus }) {
         </a>
         <a
           className="link-chip"
+          href={app.issuesUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Bugs ({formatCount(openBugs)})
+        </a>
+        <a
+          className="link-chip"
+          href={app.pullsUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          PRs ({formatCount(openPrs)})
+        </a>
+        <a
+          className="link-chip"
           href={app.playConsoleUrl}
           target="_blank"
           rel="noreferrer"
@@ -138,6 +192,42 @@ function AppInspector({ app }: { app: AppStatus }) {
       </div>
 
       <div className="inspector-tiles">
+        <div className="tile">
+          <div className="tile-label">
+            <span>Public</span>
+            {publicTrack ? (
+              <span
+                className={`badge ${
+                  publicTrack.status === 'halted'
+                    ? 'badge-failure'
+                    : publicTrack.status === 'draft'
+                      ? 'badge-neutral'
+                      : 'badge-success'
+                }`}
+              >
+                {formatPlayStatusLabel(publicTrack)}
+              </span>
+            ) : app.play.state === 'unconfigured' ? (
+              <span className="badge badge-neutral">Play off</span>
+            ) : null}
+          </div>
+          <div className="tile-value mono">
+            {formatVersionCode(publicTrack?.versionCode)}
+            {publicTrack?.versionName && (
+              <span className="version-name">{publicTrack.versionName}</span>
+            )}
+          </div>
+          <div className="tile-sub">
+            {publicTrack
+              ? 'Production track'
+              : app.play.state === 'unconfigured'
+                ? 'Configure Play API'
+                : app.play.state === 'upload_in_progress'
+                  ? 'Skipped while CI runs'
+                  : 'Not on production'}
+          </div>
+        </div>
+
         <div className="tile">
           <div className="tile-label">
             <span>Internal Beta</span>
@@ -186,33 +276,25 @@ function AppInspector({ app }: { app: AppStatus }) {
             </div>
           ) : null}
         </div>
-
-        <div className="tile">
-          <div className="tile-label">
-            <span>main HEAD</span>
-          </div>
-          <div className="tile-value mono">
-            {app.main.url ? (
-              <a href={app.main.url} target="_blank" rel="noreferrer">
-                {formatVersionCode(app.main.versionCode)}
-              </a>
-            ) : (
-              formatVersionCode(app.main.versionCode)
-            )}
-            {app.main.shortSha && (
-              <span className="version-name">{app.main.shortSha}</span>
-            )}
-          </div>
-          <div className="tile-sub" title={app.main.commitTitle ?? undefined}>
-            {app.main.commitTitle || 'Commit unavailable'}
-          </div>
-        </div>
       </div>
 
-      <section className="inspector-section" aria-label="Play tracks">
-        <div className="section-heading">Play tracks &amp; releases</div>
+      <section className="inspector-section" aria-label="Tracks and repository status">
+        <div className="section-heading">Tracks &amp; repo</div>
         <div className="kv-list">
-          {OTHER_TRACKS.map(({ key, label }) => {
+          <div className="kv-row">
+            <span className="kv-key">main HEAD</span>
+            <span className="kv-val mono">
+              {app.main.url ? (
+                <a href={app.main.url} target="_blank" rel="noreferrer">
+                  {formatVersionCode(app.main.versionCode)}
+                  {app.main.shortSha ? ` (${app.main.shortSha})` : ''}
+                </a>
+              ) : (
+                formatVersionCode(app.main.versionCode)
+              )}
+            </span>
+          </div>
+          {SECONDARY_TRACKS.map(({ key, label }) => {
             const track = app.play.tracks[key];
             return (
               <div className="kv-row" key={key}>
@@ -243,6 +325,22 @@ function AppInspector({ app }: { app: AppStatus }) {
               ) : (
                 '—'
               )}
+            </span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Open bugs</span>
+            <span className="kv-val mono">
+              <a href={app.issuesUrl} target="_blank" rel="noreferrer">
+                {formatCount(openBugs)}
+              </a>
+            </span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Open PRs</span>
+            <span className="kv-val mono">
+              <a href={app.pullsUrl} target="_blank" rel="noreferrer">
+                {formatCount(openPrs)}
+              </a>
             </span>
           </div>
         </div>
@@ -433,6 +531,14 @@ export function App() {
       building: apps.filter((a) => Boolean(a.ci.activeRun)).length,
       attention: apps.filter((a) => appNeedsAttention(a)).length,
       behind: apps.filter((a) => (getCommitsAheadOfInternal(a) ?? 0) > 0).length,
+      openBugs: apps.reduce(
+        (sum, a) => sum + (a.githubCounts.openIssues ?? 0),
+        0,
+      ),
+      openPrs: apps.reduce(
+        (sum, a) => sum + (a.githubCounts.openPullRequests ?? 0),
+        0,
+      ),
     };
   }, [data]);
 
@@ -590,6 +696,12 @@ export function App() {
               <span className="badge badge-warning">
                 {counts.behind} behind main
               </span>
+            </span>
+            <span className="metric">
+              <strong className="mono">{counts.openBugs}</strong> bugs
+            </span>
+            <span className="metric">
+              <strong className="mono">{counts.openPrs}</strong> PRs
             </span>
           </div>
           <div className="summary-metrics">

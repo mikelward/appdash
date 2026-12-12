@@ -64,6 +64,8 @@ export async function buildStatusResponse(
         packageName: app.packageName,
         repoUrl: `https://github.com/${app.repo}`,
         actionsUrl: `https://github.com/${app.repo}/actions`,
+        issuesUrl: `https://github.com/${app.repo}/issues`,
+        pullsUrl: `https://github.com/${app.repo}/pulls`,
         playConsoleUrl: `https://play.google.com/console/u/0/developers?q=${encodeURIComponent(app.packageName)}`,
         playStoreUrl: `https://play.google.com/store/apps/details?id=${encodeURIComponent(app.packageName)}`,
         main: gh.main,
@@ -73,6 +75,7 @@ export async function buildStatusResponse(
           error: gh.error,
         },
         githubRelease: gh.githubRelease,
+        githubCounts: gh.githubCounts,
         play,
       };
     }),
