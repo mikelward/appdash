@@ -4,7 +4,7 @@ import {
   parseLastPageFromLinkHeader,
   parsePrereleaseVersionCode,
   selectActiveAndLatestRuns,
-} from './github.ts';
+} from '../../api/status.ts';
 
 describe('parseLastPageFromLinkHeader', () => {
   it('extracts page number from rel="last"', () => {
