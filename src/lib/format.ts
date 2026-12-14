@@ -78,6 +78,9 @@ export function getCiDisplay(run: CiRunSummary | null): {
 }
 
 export function getCommitsAheadOfInternal(app: AppStatus): number | null {
+  if (app.main.releaseWorthyBehindInternal != null) {
+    return app.main.releaseWorthyBehindInternal;
+  }
   const mainCode = app.main.versionCode;
   const internalCode =
     app.play.tracks.internal?.versionCode ?? app.githubRelease?.versionCode ?? null;

@@ -134,22 +134,26 @@ function BehindButton({
   count,
   active,
   label,
+  muted = false,
+  suffix = 'behind',
   onClick,
 }: {
   count: number;
   active: boolean;
   label: string;
+  muted?: boolean;
+  suffix?: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      className={`behind-btn mono ${active ? 'active' : ''}`}
+      className={`behind-btn mono ${muted ? 'muted' : ''} ${active ? 'active' : ''}`}
       onClick={onClick}
       aria-expanded={active}
-      title={`Show commits not yet released to ${label}`}
+      title={`Show commits since ${label}`}
     >
-      {count} behind
+      {count} {suffix}
     </button>
   );
 }
@@ -169,7 +173,9 @@ function AppInspector({ app }: { app: AppStatus }) {
   const openPrs = app.githubCounts.openPullRequests;
 
   const publicBehind = getBehindCount(app.main.versionCode, publicTrack?.versionCode);
-  const internalBehind = getBehindCount(app.main.versionCode, internalCode);
+  const internalRawBehind = getBehindCount(app.main.versionCode, internalCode);
+  const internalReleaseWorthyBehind =
+    app.main.releaseWorthyBehindInternal ?? internalRawBehind;
 
   const [activeDiff, setActiveDiff] = useState<DiffTarget | null>(null);
   const [diffCache, setDiffCache] = useState<
@@ -396,11 +402,11 @@ function AppInspector({ app }: { app: AppStatus }) {
             <div className="error-inline">{app.play.error}</div>
           ) : (
             <div className="tile-footer">
-              {internalBehind != null &&
-              internalBehind > 0 &&
+              {internalReleaseWorthyBehind != null &&
+              internalReleaseWorthyBehind > 0 &&
               internalCode != null ? (
                 <BehindButton
-                  count={internalBehind}
+                  count={internalReleaseWorthyBehind}
                   active={activeDiff?.key === 'internal'}
                   label="Internal Beta"
                   onClick={() =>
@@ -408,7 +414,25 @@ function AppInspector({ app }: { app: AppStatus }) {
                       key: 'internal',
                       label: 'Internal Beta',
                       fromVersionCode: internalCode,
-                      count: internalBehind,
+                      count: internalRawBehind ?? internalReleaseWorthyBehind,
+                    })
+                  }
+                />
+              ) : internalRawBehind != null &&
+                internalRawBehind > 0 &&
+                internalCode != null ? (
+                <BehindButton
+                  count={internalRawBehind}
+                  active={activeDiff?.key === 'internal'}
+                  label="Internal Beta"
+                  muted
+                  suffix="non-release"
+                  onClick={() =>
+                    void toggleDiff({
+                      key: 'internal',
+                      label: 'Internal Beta',
+                      fromVersionCode: internalCode,
+                      count: internalRawBehind,
                     })
                   }
                 />
@@ -469,7 +493,10 @@ function AppInspector({ app }: { app: AppStatus }) {
             <>
               <ul className="commit-list">
                 {activeDiffData.commits.map((commit) => (
-                  <li key={commit.sha} className="commit-item">
+                  <li
+                    key={commit.sha}
+                    className={`commit-item ${commit.releaseWorthy === false ? 'non-release' : ''}`}
+                  >
                     <a
                       className="commit-sha mono"
                       href={commit.url}

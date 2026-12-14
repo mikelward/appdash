@@ -605,6 +605,18 @@ a:hover {
   color: #1c1200;
 }
 
+.behind-btn.muted {
+  border-color: var(--border-strong);
+  background: var(--neutral-soft);
+  color: var(--text-muted);
+}
+
+.behind-btn.muted.active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+}
+
 .diff-panel {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
@@ -682,6 +694,10 @@ a:hover {
 .commit-subject {
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+.commit-item.non-release .commit-subject {
+  color: var(--text-subtle);
 }
 
 .inspector-section {

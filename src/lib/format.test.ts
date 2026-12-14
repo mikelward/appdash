@@ -141,4 +141,21 @@ describe('partitionAppsForOps', () => {
     expect(getAppDotTone(behind)).toBe('warning');
     expect(getAppDotTone(syncedA)).toBe('success');
   });
+
+  it('treats an app with only non-release commits ahead of Internal Beta as up to date', () => {
+    const docsOnlyAhead = makeApp('docs-only', 'DocsOnly', {
+      main: {
+        versionCode: 106,
+        shortSha: 'ddd1234',
+        commitTitle: 'docs: Sync AGENTS.md',
+        committedAt: '2026-12-12T12:00:00Z',
+        url: null,
+        releaseWorthyBehindInternal: 0,
+      },
+    });
+    const { active, upToDate } = partitionAppsForOps([docsOnlyAhead]);
+    expect(active).toEqual([]);
+    expect(upToDate.map((a) => a.id)).toEqual(['docs-only']);
+    expect(getAppDotTone(docsOnlyAhead)).toBe('success');
+  });
 });
