@@ -47,6 +47,7 @@ export interface MainBranchSummary {
   commitTitle: string | null;
   committedAt: string | null;
   url: string | null;
+  releaseWorthyBehindInternal?: number | null;
 }
 
 export interface GitHubReleaseSummary {
@@ -105,6 +106,7 @@ export interface UnreleasedCommit {
   subject: string;
   url: string;
   date: string | null;
+  releaseWorthy?: boolean;
 }
 
 export interface UnreleasedCommitsResponse {

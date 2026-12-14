@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   fetchGitHubAppData,
+  fetchReleaseWorthyCountSince,
+  isReleaseWorthyCommitSubject,
   parseLastPageFromLinkHeader,
   parsePrereleaseVersionCode,
   selectActiveAndLatestRuns,
@@ -179,5 +181,65 @@ describe('fetchGitHubAppData', () => {
       openIssues: 5,
       openPullRequests: 2,
     });
+  });
+});
+
+describe('release-worthy commit filtering', () => {
+  it('skips docs/ci/internal/refactor/test/todo/build prefixes and keeps user-facing commits', () => {
+    expect(isReleaseWorthyCommitSubject('docs: Sync AGENTS.md')).toBe(false);
+    expect(isReleaseWorthyCommitSubject('ci: Coalesce main runs')).toBe(false);
+    expect(isReleaseWorthyCommitSubject('internal: Bump lint baseline')).toBe(false);
+    expect(isReleaseWorthyCommitSubject('tests: Add fixture')).toBe(false);
+    expect(isReleaseWorthyCommitSubject('Fix crash on startup')).toBe(true);
+    expect(isReleaseWorthyCommitSubject('Show live platform badge')).toBe(true);
+  });
+
+  it('returns 0 when compare shows only docs/dotfile changes or non-release prefixes', async () => {
+    const docsOnlyFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          ahead_by: 2,
+          files: [{ filename: 'AGENTS.md' }, { filename: '.github/workflows/ci.yml' }],
+          commits: [
+            { commit: { message: 'Update workflow and AGENTS.md' } },
+            { commit: { message: 'docs: Sync fleet conventions' } },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    expect(
+      await fetchReleaseWorthyCountSince(
+        'owner/app',
+        100,
+        2,
+        undefined,
+        docsOnlyFetch as unknown as typeof fetch,
+      ),
+    ).toBe(0);
+
+    const mixedFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          ahead_by: 3,
+          files: [{ filename: 'app/src/Main.kt' }, { filename: 'README.md' }],
+          commits: [
+            { commit: { message: 'docs: Update README' } },
+            { commit: { message: 'Fix departure sorting' } },
+            { commit: { message: 'ci: Speed up cache' } },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    expect(
+      await fetchReleaseWorthyCountSince(
+        'owner/app',
+        100,
+        3,
+        undefined,
+        mixedFetch as unknown as typeof fetch,
+      ),
+    ).toBe(1);
   });
 });

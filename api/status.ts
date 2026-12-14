@@ -54,6 +54,7 @@ export interface MainBranchSummary {
   commitTitle: string | null;
   committedAt: string | null;
   url: string | null;
+  releaseWorthyBehindInternal?: number | null;
 }
 
 export interface GitHubReleaseSummary {
@@ -1026,6 +1027,91 @@ function resolvePlayCredentials(
   return env.PLAY_SERVICE_ACCOUNT_JSON;
 }
 
+// Matches the non-release commit prefixes skipped by the Android repos' deploy
+// workflows (ci.yml "Build release notes").
+const NON_RELEASE_PREFIX_RE =
+  /^(ci|docs|internal|refactor|tests?|todo|build):/i;
+
+export function isReleaseWorthyCommitSubject(subject: string): boolean {
+  return !NON_RELEASE_PREFIX_RE.test(subject.trim());
+}
+
+export function isNonReleaseFile(filename: string): boolean {
+  const normalized = filename.trim();
+  if (!normalized) return true;
+  if (normalized.startsWith('.')) return true;
+  if (normalized.toLowerCase().endsWith('.md')) return true;
+  return false;
+}
+
+export async function fetchReleaseWorthyCountSince(
+  repo: string,
+  fromVersionCode: number,
+  delta: number,
+  token?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<number | null> {
+  if (delta <= 0) return 0;
+
+  const headers = githubHeaders(token);
+  const tag = `v${fromVersionCode}`;
+  const compareUrl = `${GITHUB_API}/repos/${repo}/compare/${encodeURIComponent(tag)}...main`;
+  const compareRes = await fetchImpl(compareUrl, { headers });
+  if (compareRes.ok) {
+    const data = (await compareRes.json()) as {
+      ahead_by?: number;
+      files?: Array<{ filename?: string }>;
+      commits?: Array<{ commit?: { message?: string } }>;
+    };
+    const files = Array.isArray(data.files) ? data.files : [];
+    if (
+      files.length > 0 &&
+      files.every((f) => isNonReleaseFile(f.filename ?? ''))
+    ) {
+      return 0;
+    }
+    const commits = Array.isArray(data.commits) ? data.commits : [];
+    const inspected = commits.filter((c) =>
+      isReleaseWorthyCommitSubject(firstLine(c.commit?.message)),
+    ).length;
+    const aheadBy =
+      typeof data.ahead_by === 'number' && data.ahead_by >= commits.length
+        ? data.ahead_by
+        : commits.length;
+    const uninspected = Math.max(0, aheadBy - commits.length);
+    return inspected + uninspected;
+  }
+
+  if (compareRes.status !== 404) {
+    console.error(
+      `appdash: GitHub compare API returned ${compareRes.status} for ${repo} (${tag}...main)`,
+    );
+    return null;
+  }
+
+  const limit = Math.min(delta, 50);
+  const commitsRes = await fetchImpl(
+    `${GITHUB_API}/repos/${repo}/commits?sha=main&per_page=${limit}`,
+    { headers },
+  );
+  if (!commitsRes.ok) {
+    console.error(
+      `appdash: GitHub commits API returned ${commitsRes.status} for ${repo} (release-worthy check)`,
+    );
+    return null;
+  }
+  const list = (await commitsRes.json()) as Array<{
+    commit?: { message?: string };
+  }>;
+  if (!Array.isArray(list)) return null;
+  const sliced = list.slice(0, limit);
+  const inspected = sliced.filter((c) =>
+    isReleaseWorthyCommitSubject(firstLine(c.commit?.message)),
+  ).length;
+  const uninspected = Math.max(0, delta - sliced.length);
+  return inspected + uninspected;
+}
+
 export async function buildStatusResponse(
   options: BuildStatusOptions = {},
 ): Promise<StatusResponse> {
@@ -1065,6 +1151,32 @@ export async function buildStatusResponse(
         },
       );
 
+      const internalCode =
+        play.tracks.internal?.versionCode ?? gh.githubRelease?.versionCode ?? null;
+      let releaseWorthyBehindInternal: number | null = null;
+      if (gh.main.versionCode != null && internalCode != null) {
+        const delta = gh.main.versionCode - internalCode;
+        if (delta <= 0) {
+          releaseWorthyBehindInternal = 0;
+        } else {
+          try {
+            releaseWorthyBehindInternal = await fetchReleaseWorthyCountSince(
+              app.repo,
+              internalCode,
+              delta,
+              githubToken,
+              options.fetchImpl,
+            );
+          } catch (err) {
+            console.error(
+              `appdash: release-worthy check failed for ${app.id}`,
+              err,
+            );
+            releaseWorthyBehindInternal = null;
+          }
+        }
+      }
+
       return {
         id: app.id,
         name: app.name,
@@ -1076,7 +1188,10 @@ export async function buildStatusResponse(
         pullsUrl: `https://github.com/${app.repo}/pulls`,
         playConsoleUrl: `https://play.google.com/console/u/0/developers?q=${encodeURIComponent(app.packageName)}`,
         playStoreUrl: `https://play.google.com/store/apps/details?id=${encodeURIComponent(app.packageName)}`,
-        main: gh.main,
+        main: {
+          ...gh.main,
+          releaseWorthyBehindInternal,
+        },
         ci: {
           activeRun: gh.activeRun,
           latestRun: gh.latestRun,

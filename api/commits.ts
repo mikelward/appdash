@@ -11,6 +11,7 @@ export interface UnreleasedCommit {
   subject: string;
   url: string;
   date: string | null;
+  releaseWorthy: boolean;
 }
 
 export interface UnreleasedCommitsResponse {
@@ -27,6 +28,10 @@ export interface UnreleasedCommitsResponse {
 const SESSION_COOKIE_NAME = 'appdash_session';
 const GITHUB_API = 'https://api.github.com';
 const MAX_COMMITS = 100;
+// Matches the non-release commit prefixes skipped by the Android repos' deploy
+// workflows (ci.yml "Build release notes").
+const NON_RELEASE_PREFIX_RE =
+  /^(ci|docs|internal|refactor|tests?|todo|build):/i;
 
 function isRequestAuthorized(
   cookieHeader: string | null | undefined,
@@ -112,12 +117,14 @@ function firstLine(message: string | undefined): string {
 }
 
 function toUnreleasedCommit(item: RawGitHubCommitItem): UnreleasedCommit {
+  const subject = firstLine(item.commit?.message) || item.sha.slice(0, 7);
   return {
     sha: item.sha,
     shortSha: item.sha.slice(0, 7),
-    subject: firstLine(item.commit?.message) || item.sha.slice(0, 7),
+    subject,
     url: item.html_url,
     date: item.commit?.committer?.date ?? item.commit?.author?.date ?? null,
+    releaseWorthy: !NON_RELEASE_PREFIX_RE.test(subject),
   };
 }
 
