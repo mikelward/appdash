@@ -89,16 +89,18 @@ export function getCommitsAheadOfInternal(app: AppStatus): number | null {
   return delta > 0 ? delta : 0;
 }
 
+export function isFailedRun(run: CiRunSummary | null | undefined): boolean {
+  if (!run) return false;
+  return (
+    run.conclusion === 'failure' ||
+    run.conclusion === 'timed_out' ||
+    run.conclusion === 'startup_failure'
+  );
+}
+
 export function appNeedsAttention(app: AppStatus): boolean {
   if (app.ci.error || app.play.state === 'error') return true;
-  const latest = app.ci.latestRun;
-  if (
-    !app.ci.activeRun &&
-    latest &&
-    (latest.conclusion === 'failure' ||
-      latest.conclusion === 'timed_out' ||
-      latest.conclusion === 'startup_failure')
-  ) {
+  if (!app.ci.activeRun && isFailedRun(app.ci.latestRun)) {
     return true;
   }
   if (app.play.tracks.internal?.status === 'halted') return true;

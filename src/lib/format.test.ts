@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAppDotTone, partitionAppsForOps } from './format.ts';
+import { getAppDotTone, isFailedRun, partitionAppsForOps } from './format.ts';
 import type { AppStatus } from './types.ts';
 
 function makeApp(
@@ -157,5 +157,17 @@ describe('partitionAppsForOps', () => {
     expect(active).toEqual([]);
     expect(upToDate.map((a) => a.id)).toEqual(['docs-only']);
     expect(getAppDotTone(docsOnlyAhead)).toBe('success');
+  });
+});
+
+describe('isFailedRun', () => {
+  it('identifies failure, timed_out, and startup_failure conclusions', () => {
+    const base = makeApp('a', 'Alpha').ci.latestRun!;
+    expect(isFailedRun({ ...base, conclusion: 'failure' })).toBe(true);
+    expect(isFailedRun({ ...base, conclusion: 'timed_out' })).toBe(true);
+    expect(isFailedRun({ ...base, conclusion: 'startup_failure' })).toBe(true);
+    expect(isFailedRun({ ...base, conclusion: 'success' })).toBe(false);
+    expect(isFailedRun({ ...base, conclusion: 'cancelled' })).toBe(false);
+    expect(isFailedRun(null)).toBe(false);
   });
 });
