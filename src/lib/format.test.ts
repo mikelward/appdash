@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getAppDotTone, isFailedRun, partitionAppsForOps } from './format.ts';
+import {
+  getAppDotTone,
+  getAppIdFromPath,
+  getAppPath,
+  isFailedRun,
+  partitionAppsForOps,
+} from './format.ts';
 import type { AppStatus } from './types.ts';
 
 function makeApp(
@@ -169,5 +175,19 @@ describe('isFailedRun', () => {
     expect(isFailedRun({ ...base, conclusion: 'success' })).toBe(false);
     expect(isFailedRun({ ...base, conclusion: 'cancelled' })).toBe(false);
     expect(isFailedRun(null)).toBe(false);
+  });
+});
+
+describe('app detail routes', () => {
+  it('builds and parses /apps/<id> paths safely', () => {
+    expect(getAppPath('travelmo')).toBe('/apps/travelmo');
+    expect(getAppPath('my app')).toBe('/apps/my%20app');
+    expect(getAppIdFromPath('/apps/travelmo')).toBe('travelmo');
+    expect(getAppIdFromPath('/apps/travelmo/')).toBe('travelmo');
+    expect(getAppIdFromPath('/apps/my%20app')).toBe('my app');
+    expect(getAppIdFromPath('/')).toBeNull();
+    expect(getAppIdFromPath('/apps/')).toBeNull();
+    expect(getAppIdFromPath('/apps/a/b')).toBeNull();
+    expect(getAppIdFromPath('/apps/%E0%A4%A')).toBeNull();
   });
 });

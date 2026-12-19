@@ -151,3 +151,18 @@ export function partitionAppsForOps(apps: AppStatus[]): {
 
   return { active, upToDate };
 }
+
+export function getAppPath(appId: string): string {
+  return `/apps/${encodeURIComponent(appId)}`;
+}
+
+export function getAppIdFromPath(pathname: string): string | null {
+  const match = pathname.match(/^\/apps\/([^/]+)\/?$/);
+  if (!match) return null;
+  try {
+    const decoded = decodeURIComponent(match[1]).trim();
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
