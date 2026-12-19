@@ -33,12 +33,12 @@ function formatCount(n: number | null | undefined): string {
 
 function AppRow({
   app,
-  selected,
-  onSelect,
+  expanded,
+  onToggle,
 }: {
   app: AppStatus;
-  selected: boolean;
-  onSelect: () => void;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const dotTone = getAppDotTone(app);
   const activeRun = app.ci.activeRun;
@@ -55,11 +55,14 @@ function AppRow({
   return (
     <button
       type="button"
-      className={`ops-row ${selected ? 'selected' : ''}`}
-      onClick={onSelect}
-      aria-current={selected ? 'true' : undefined}
+      className={`ops-row ${expanded ? 'selected' : ''}`}
+      onClick={onToggle}
+      aria-expanded={expanded}
     >
       <div className="ops-row-left">
+        <span className="ops-chevron" aria-hidden="true">
+          {expanded ? '▾' : '▸'}
+        </span>
         <span
           className={`status-dot dot-${dotTone} ${dotTone === 'running' ? 'pulse-dot' : ''}`}
           aria-hidden="true"
@@ -247,12 +250,13 @@ function AppInspector({ app }: { app: AppStatus }) {
     : null;
 
   return (
-    <aside className="inspector" aria-label={`${app.name} details`}>
+    <div
+      className="inspector inspector-inline"
+      role="region"
+      aria-label={`${app.name} details`}
+    >
       <div className="inspector-header">
-        <div className="inspector-title-group">
-          <h2>{app.name}</h2>
-          <div className="app-package mono">{app.packageName}</div>
-        </div>
+        <div className="app-package mono">{app.packageName}</div>
         {!app.ci.error && primaryRun?.url ? (
           <a
             href={primaryRun.url}
@@ -814,7 +818,7 @@ function AppInspector({ app }: { app: AppStatus }) {
           <pre className="notes-pre">{internalTrack.releaseNotes}</pre>
         </section>
       )}
-    </aside>
+    </div>
   );
 }
 
@@ -831,7 +835,7 @@ export function App() {
 
   const [filter, setFilter] = useState<FilterMode>('all');
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [theme, setTheme] = useState<ThemeMode>('system');
 
@@ -994,12 +998,9 @@ export function App() {
     [grouped],
   );
 
-  const selectedApp = useMemo(() => {
-    if (orderedVisible.length === 0) return null;
-    return (
-      orderedVisible.find((a) => a.id === selectedId) ?? orderedVisible[0]
-    );
-  }, [orderedVisible, selectedId]);
+  const toggleApp = useCallback((id: string) => {
+    setExpandedId((prev) => (prev === id ? null : id));
+  }, []);
 
   if (auth && auth.required && !auth.authenticated) {
     return (
@@ -1189,42 +1190,48 @@ APPDASH_PASSWORD=optional-passcode`}</pre>
           {orderedVisible.length === 0 ? (
             <div className="empty-state">No apps match the current filter.</div>
           ) : (
-            <main className="ops-layout">
-              <div className="ops-lists">
-                {grouped.active.length > 0 && (
-                  <section className="ops-group" aria-label="Active and behind main">
-                    <div className="ops-group-header">
-                      Active &amp; Behind main ({grouped.active.length})
-                    </div>
-                    {grouped.active.map((app) => (
-                      <AppRow
-                        key={app.id}
-                        app={app}
-                        selected={selectedApp?.id === app.id}
-                        onSelect={() => setSelectedId(app.id)}
-                      />
-                    ))}
-                  </section>
-                )}
+            <main className="ops-lists">
+              {grouped.active.length > 0 && (
+                <section className="ops-group" aria-label="Active and behind main">
+                  <div className="ops-group-header">
+                    Active &amp; Behind main ({grouped.active.length})
+                  </div>
+                  {grouped.active.map((app) => {
+                    const expanded = expandedId === app.id;
+                    return (
+                      <div className="ops-row-item" key={app.id}>
+                        <AppRow
+                          app={app}
+                          expanded={expanded}
+                          onToggle={() => toggleApp(app.id)}
+                        />
+                        {expanded && <AppInspector app={app} />}
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
 
-                {grouped.upToDate.length > 0 && (
-                  <section className="ops-group" aria-label="Up to date">
-                    <div className="ops-group-header">
-                      Up to date ({grouped.upToDate.length})
-                    </div>
-                    {grouped.upToDate.map((app) => (
-                      <AppRow
-                        key={app.id}
-                        app={app}
-                        selected={selectedApp?.id === app.id}
-                        onSelect={() => setSelectedId(app.id)}
-                      />
-                    ))}
-                  </section>
-                )}
-              </div>
-
-              {selectedApp && <AppInspector app={selectedApp} />}
+              {grouped.upToDate.length > 0 && (
+                <section className="ops-group" aria-label="Up to date">
+                  <div className="ops-group-header">
+                    Up to date ({grouped.upToDate.length})
+                  </div>
+                  {grouped.upToDate.map((app) => {
+                    const expanded = expandedId === app.id;
+                    return (
+                      <div className="ops-row-item" key={app.id}>
+                        <AppRow
+                          app={app}
+                          expanded={expanded}
+                          onToggle={() => toggleApp(app.id)}
+                        />
+                        {expanded && <AppInspector app={app} />}
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
             </main>
           )}
         </>
