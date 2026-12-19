@@ -5,6 +5,8 @@ import {
   formatRelativeTime,
   formatVersionCode,
   getAppDotTone,
+  getAppIdFromPath,
+  getAppPath,
   getCiDisplay,
   getCommitsAheadOfInternal,
   isFailedRun,
@@ -31,14 +33,18 @@ function formatCount(n: number | null | undefined): string {
   return n == null ? '—' : String(n);
 }
 
+function isPlainLeftClick(e: React.MouseEvent): boolean {
+  return (
+    e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+  );
+}
+
 function AppRow({
   app,
-  expanded,
-  onToggle,
+  onOpen,
 }: {
   app: AppStatus;
-  expanded: boolean;
-  onToggle: () => void;
+  onOpen: () => void;
 }) {
   const dotTone = getAppDotTone(app);
   const activeRun = app.ci.activeRun;
@@ -53,16 +59,17 @@ function AppRow({
   const openPrs = app.githubCounts.openPullRequests;
 
   return (
-    <button
-      type="button"
-      className={`ops-row ${expanded ? 'selected' : ''}`}
-      onClick={onToggle}
-      aria-expanded={expanded}
+    <a
+      href={getAppPath(app.id)}
+      className="ops-row"
+      onClick={(e) => {
+        if (isPlainLeftClick(e)) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
     >
       <div className="ops-row-left">
-        <span className="ops-chevron" aria-hidden="true">
-          {expanded ? '▾' : '▸'}
-        </span>
         <span
           className={`status-dot dot-${dotTone} ${dotTone === 'running' ? 'pulse-dot' : ''}`}
           aria-hidden="true"
@@ -113,8 +120,12 @@ function AppRow({
             <span className="mono">{formatVersionCode(primaryRun.versionCode)}</span>
           )}
         </span>
+
+        <span className="ops-row-chevron" aria-hidden="true">
+          ›
+        </span>
       </div>
-    </button>
+    </a>
   );
 }
 
@@ -250,13 +261,15 @@ function AppInspector({ app }: { app: AppStatus }) {
     : null;
 
   return (
-    <div
-      className="inspector inspector-inline"
-      role="region"
+    <article
+      className="inspector detail-card"
       aria-label={`${app.name} details`}
     >
       <div className="inspector-header">
-        <div className="app-package mono">{app.packageName}</div>
+        <div className="inspector-title-group">
+          <h2>{app.name}</h2>
+          <div className="app-package mono">{app.packageName}</div>
+        </div>
         {!app.ci.error && primaryRun?.url ? (
           <a
             href={primaryRun.url}
@@ -818,7 +831,7 @@ function AppInspector({ app }: { app: AppStatus }) {
           <pre className="notes-pre">{internalTrack.releaseNotes}</pre>
         </section>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -835,9 +848,35 @@ export function App() {
 
   const [filter, setFilter] = useState<FilterMode>('all');
   const [query, setQuery] = useState('');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [activeAppId, setActiveAppId] = useState<string | null>(() =>
+    getAppIdFromPath(window.location.pathname),
+  );
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [theme, setTheme] = useState<ThemeMode>('system');
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveAppId(getAppIdFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToApp = useCallback((id: string) => {
+    const nextPath = getAppPath(id);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+    setActiveAppId(id);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const navigateHome = useCallback(() => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState(null, '', '/');
+    }
+    setActiveAppId(null);
+  }, []);
 
   useEffect(() => {
     if (theme === 'system') {
@@ -998,9 +1037,14 @@ export function App() {
     [grouped],
   );
 
-  const toggleApp = useCallback((id: string) => {
-    setExpandedId((prev) => (prev === id ? null : id));
-  }, []);
+  const activeApp = useMemo(() => {
+    if (!activeAppId || !data) return null;
+    return data.apps.find((a) => a.id === activeAppId) ?? null;
+  }, [activeAppId, data]);
+
+  useEffect(() => {
+    document.title = activeApp ? `${activeApp.name} · appdash` : 'appdash';
+  }, [activeApp]);
 
   if (auth && auth.required && !auth.authenticated) {
     return (
@@ -1033,7 +1077,16 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand">
+        <a
+          href="/"
+          className="brand brand-link"
+          onClick={(e) => {
+            if (isPlainLeftClick(e)) {
+              e.preventDefault();
+              navigateHome();
+            }
+          }}
+        >
           <div className="brand-mark" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
               <rect x="3" y="14" width="4.5" height="7" rx="1.2" fill="#ef4444" />
@@ -1045,7 +1098,7 @@ export function App() {
             <h1>appdash</h1>
             <div className="brand-sub">Android Play tracks &amp; CI status</div>
           </div>
-        </div>
+        </a>
 
         <div className="controls">
           <button
@@ -1093,50 +1146,6 @@ export function App() {
         </div>
       )}
 
-      {data && (
-        <section className="summary-strip" aria-label="Summary">
-          <div className="summary-metrics">
-            <span className="metric">
-              <strong>{counts.total}</strong> apps
-            </span>
-            <span className="metric">
-              <span className="badge badge-running">
-                {counts.building} building
-              </span>
-            </span>
-            <span className="metric">
-              <span
-                className={`badge ${counts.attention > 0 ? 'badge-failure' : 'badge-success'}`}
-              >
-                {counts.attention} needs attention
-              </span>
-            </span>
-            <span className="metric">
-              <span className="badge badge-warning">
-                {counts.behind} behind main
-              </span>
-            </span>
-            <span className="metric">
-              <strong className="mono">{counts.openBugs}</strong> bugs
-            </span>
-            <span className="metric">
-              <strong className="mono">{counts.openPrs}</strong> PRs
-            </span>
-          </div>
-          <div className="summary-metrics">
-            <span className="metric">
-              Play API:{' '}
-              <strong>
-                {data.hasPlayCredentials ? 'Connected' : 'Not configured'}
-              </strong>
-            </span>
-            <span className="metric">
-              Updated {formatRelativeTime(data.generatedAt)}
-            </span>
-          </div>
-        </section>
-      )}
-
       {loading && !data ? (
         <div className="empty-state">Loading Android release status…</div>
       ) : data && !data.configured ? (
@@ -1154,8 +1163,84 @@ GITHUB_TOKEN=github_pat_...
 PLAY_SERVICE_ACCOUNT_JSON={...}
 APPDASH_PASSWORD=optional-passcode`}</pre>
         </section>
+      ) : activeAppId ? (
+        <main className="detail-page">
+          <div className="detail-nav">
+            <a
+              href="/"
+              className="btn back-link"
+              onClick={(e) => {
+                if (isPlainLeftClick(e)) {
+                  e.preventDefault();
+                  navigateHome();
+                }
+              }}
+            >
+              ← All apps
+            </a>
+            {data && (
+              <span className="metric">
+                Updated {formatRelativeTime(data.generatedAt)}
+              </span>
+            )}
+          </div>
+          {activeApp ? (
+            <AppInspector app={activeApp} />
+          ) : (
+            <div className="empty-state">
+              <strong>App not found.</strong>
+              <p>
+                No configured app matches <code>{activeAppId}</code>.
+              </p>
+            </div>
+          )}
+        </main>
       ) : (
         <>
+          {data && (
+            <section className="summary-strip" aria-label="Summary">
+              <div className="summary-metrics">
+                <span className="metric">
+                  <strong>{counts.total}</strong> apps
+                </span>
+                <span className="metric">
+                  <span className="badge badge-running">
+                    {counts.building} building
+                  </span>
+                </span>
+                <span className="metric">
+                  <span
+                    className={`badge ${counts.attention > 0 ? 'badge-failure' : 'badge-success'}`}
+                  >
+                    {counts.attention} needs attention
+                  </span>
+                </span>
+                <span className="metric">
+                  <span className="badge badge-warning">
+                    {counts.behind} behind main
+                  </span>
+                </span>
+                <span className="metric">
+                  <strong className="mono">{counts.openBugs}</strong> bugs
+                </span>
+                <span className="metric">
+                  <strong className="mono">{counts.openPrs}</strong> PRs
+                </span>
+              </div>
+              <div className="summary-metrics">
+                <span className="metric">
+                  Play API:{' '}
+                  <strong>
+                    {data.hasPlayCredentials ? 'Connected' : 'Not configured'}
+                  </strong>
+                </span>
+                <span className="metric">
+                  Updated {formatRelativeTime(data.generatedAt)}
+                </span>
+              </div>
+            </section>
+          )}
+
           <div className="toolbar">
             <div className="filter-pills" role="tablist" aria-label="Filter apps">
               {(
@@ -1196,19 +1281,14 @@ APPDASH_PASSWORD=optional-passcode`}</pre>
                   <div className="ops-group-header">
                     Active &amp; Behind main ({grouped.active.length})
                   </div>
-                  {grouped.active.map((app) => {
-                    const expanded = expandedId === app.id;
-                    return (
-                      <div className="ops-row-item" key={app.id}>
-                        <AppRow
-                          app={app}
-                          expanded={expanded}
-                          onToggle={() => toggleApp(app.id)}
-                        />
-                        {expanded && <AppInspector app={app} />}
-                      </div>
-                    );
-                  })}
+                  {grouped.active.map((app) => (
+                    <div className="ops-row-item" key={app.id}>
+                      <AppRow
+                        app={app}
+                        onOpen={() => navigateToApp(app.id)}
+                      />
+                    </div>
+                  ))}
                 </section>
               )}
 
@@ -1217,19 +1297,14 @@ APPDASH_PASSWORD=optional-passcode`}</pre>
                   <div className="ops-group-header">
                     Up to date ({grouped.upToDate.length})
                   </div>
-                  {grouped.upToDate.map((app) => {
-                    const expanded = expandedId === app.id;
-                    return (
-                      <div className="ops-row-item" key={app.id}>
-                        <AppRow
-                          app={app}
-                          expanded={expanded}
-                          onToggle={() => toggleApp(app.id)}
-                        />
-                        {expanded && <AppInspector app={app} />}
-                      </div>
-                    );
-                  })}
+                  {grouped.upToDate.map((app) => (
+                    <div className="ops-row-item" key={app.id}>
+                      <AppRow
+                        app={app}
+                        onOpen={() => navigateToApp(app.id)}
+                      />
+                    </div>
+                  ))}
                 </section>
               )}
             </main>

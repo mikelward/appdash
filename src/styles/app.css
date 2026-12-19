@@ -128,6 +128,10 @@ a:hover {
   gap: 10px;
 }
 
+.brand-link:hover {
+  text-decoration: none;
+}
+
 .brand-mark {
   width: 28px;
   height: 28px;
@@ -317,9 +321,7 @@ a:hover {
 }
 
 .ops-row {
-  appearance: none;
   width: 100%;
-  border: none;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -335,11 +337,7 @@ a:hover {
 
 .ops-row:hover {
   background: var(--surface-hover);
-}
-
-.ops-row.selected {
-  background: var(--surface-selected);
-  box-shadow: inset 3px 0 0 var(--accent);
+  text-decoration: none;
 }
 
 .ops-row-left {
@@ -350,12 +348,11 @@ a:hover {
   flex: 1;
 }
 
-.ops-chevron {
-  width: 12px;
-  flex-shrink: 0;
-  font-size: 11px;
+.ops-row-chevron {
+  font-size: 16px;
+  line-height: 1;
   color: var(--text-subtle);
-  text-align: center;
+  margin-left: 2px;
 }
 
 .ops-app-name {
@@ -458,36 +455,59 @@ a:hover {
   background: var(--text-subtle);
 }
 
-/* Inline Inspector Panel */
-.inspector {
-  background: var(--surface);
-  padding: 14px 16px 16px;
+/* App Detail Sub-page */
+.detail-page {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: 0;
 }
 
-.inspector-inline {
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.inspector-inline .tile {
-  background: var(--surface);
-}
-
-.inspector-header {
+.detail-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
+.back-link:hover {
+  text-decoration: none;
+}
+
+.inspector {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.inspector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inspector-title-group {
+  min-width: 0;
+}
+
+.inspector h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
 .app-package {
   font-size: 12px;
   color: var(--text-subtle);
+  margin-top: 2px;
 }
 
 .header-links {
