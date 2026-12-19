@@ -16,7 +16,7 @@
    - If a `main` workflow run is currently `in_progress`, `queued`, `waiting`, `pending`, or `requested`, shows that active run and the exact `versionCode` it is building (`git rev-list --count <head_sha>` derived from GitHub's commits API `Link` header `rel="last"`).
    - Otherwise shows the most recent `main` CI run's conclusion (`Passed`, `Failed`, `Cancelled`), its `versionCode`, commit title, short SHA, and relative timestamp.
    - For failed runs (`failure`, `timed_out`, `startup_failure`), fetches `/actions/runs/{id}/jobs` to surface failing job names, failed step names, and direct links to the failing run and each failing job in a top-of-inspector failure callout; the inspector header status badge also links directly to the workflow run.
-   - Compact one-row-per-app ops console grouped into **Active & Behind main** (sorted by urgency) and **Up to date**, with a sticky right-hand detail inspector.
+   - Compact one-row-per-app ops console grouped into **Active & Behind main** (sorted by urgency) and **Up to date**, where tapping any row expands or collapses its detail inspector inline directly underneath it.
 
 ## Google Play edit safety
 

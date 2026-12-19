@@ -281,20 +281,7 @@ a:hover {
   outline-offset: 1px;
 }
 
-/* Ops Console 2-column layout */
-.ops-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 900px) {
-  .ops-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
+/* Single-column Ops Console with inline expandable rows */
 .ops-lists {
   display: flex;
   flex-direction: column;
@@ -321,26 +308,29 @@ a:hover {
   border-bottom: 1px solid var(--border);
 }
 
+.ops-row-item {
+  border-top: 1px solid var(--border);
+}
+
+.ops-group-header + .ops-row-item {
+  border-top: none;
+}
+
 .ops-row {
   appearance: none;
   width: 100%;
   border: none;
-  border-top: 1px solid var(--border);
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
-  padding: 9px 12px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   cursor: pointer;
   transition: background 0.12s ease;
-}
-
-.ops-group-header + .ops-row {
-  border-top: none;
 }
 
 .ops-row:hover {
@@ -358,6 +348,14 @@ a:hover {
   gap: 9px;
   min-width: 0;
   flex: 1;
+}
+
+.ops-chevron {
+  width: 12px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-subtle);
+  text-align: center;
 }
 
 .ops-app-name {
@@ -460,43 +458,36 @@ a:hover {
   background: var(--text-subtle);
 }
 
-/* Inspector Panel */
+/* Inline Inspector Panel */
 .inspector {
-  position: sticky;
-  top: 16px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow: var(--shadow);
+  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
+}
+
+.inspector-inline {
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.inspector-inline .tile {
+  background: var(--surface);
 }
 
 .inspector-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.inspector-title-group {
-  min-width: 0;
-}
-
-.inspector h2 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
 }
 
 .app-package {
   font-size: 12px;
   color: var(--text-subtle);
-  margin-top: 2px;
 }
 
 .header-links {
