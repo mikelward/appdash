@@ -156,6 +156,42 @@ describe('fetchGitHubAppData', () => {
           },
         });
       }
+      if (url.includes('/actions/runs/49/jobs')) {
+        return new Response(
+          JSON.stringify({
+            jobs: [
+              {
+                id: 501,
+                name: 'classify',
+                status: 'completed',
+                conclusion: 'success',
+                html_url: 'https://github.com/owner/example/actions/runs/49/job/501',
+                steps: [{ name: 'Checkout', conclusion: 'success' }],
+              },
+              {
+                id: 502,
+                name: 'check',
+                status: 'completed',
+                conclusion: 'failure',
+                html_url: 'https://github.com/owner/example/actions/runs/49/job/502',
+                steps: [
+                  { name: 'Checkout', conclusion: 'success' },
+                  { name: 'Run pnpm test', conclusion: 'failure' },
+                ],
+              },
+              {
+                id: 503,
+                name: 'deploy',
+                status: 'completed',
+                conclusion: 'skipped',
+                html_url: 'https://github.com/owner/example/actions/runs/49/job/503',
+                steps: [],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
       return new Response('not found', { status: 404 });
     });
 
@@ -176,11 +212,138 @@ describe('fetchGitHubAppData', () => {
     expect(data.activeRun?.versionCode).toBe(120);
     expect(data.latestRun?.versionCode).toBe(119);
     expect(data.latestRun?.conclusion).toBe('failure');
+    expect(data.latestRun?.failedJobs).toEqual([
+      {
+        id: 502,
+        name: 'check',
+        conclusion: 'failure',
+        url: 'https://github.com/owner/example/actions/runs/49/job/502',
+        failedSteps: ['Run pnpm test'],
+      },
+    ]);
     expect(data.githubRelease?.versionCode).toBe(118);
     expect(data.githubCounts).toEqual({
       openIssues: 5,
       openPullRequests: 2,
     });
+  });
+
+  it('skips jobs lookup for passing runs and handles jobs API failures gracefully', async () => {
+    const calledUrls: string[] = [];
+    const passingFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.includes('/actions/workflows/ci.yml/runs')) {
+        return new Response(
+          JSON.stringify({
+            workflow_runs: [
+              {
+                id: 60,
+                name: 'ci',
+                status: 'completed',
+                conclusion: 'success',
+                head_sha: 'abcdef1234567890',
+                display_title: 'Green build',
+                html_url: 'https://github.com/owner/example/actions/runs/60',
+                created_at: '2026-12-12T12:00:00Z',
+                updated_at: '2026-12-12T12:04:00Z',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/commits?sha=main')) {
+        return new Response(
+          JSON.stringify([
+            {
+              sha: 'abcdef1234567890',
+              html_url: 'https://github.com/owner/example/commit/abcdef1',
+              commit: { message: 'Green build' },
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/releases')) return new Response('[]', { status: 200 });
+      if (url.endsWith('/repos/owner/example')) {
+        return new Response(JSON.stringify({ open_issues_count: 0 }), { status: 200 });
+      }
+      if (url.includes('/pulls?state=open&per_page=1')) {
+        return new Response('[]', { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const passing = await fetchGitHubAppData(
+      { id: 'example', name: 'Example', repo: 'owner/example', packageName: 'app.example' },
+      'test-token',
+      passingFetch as unknown as typeof fetch,
+    );
+    expect(passing.latestRun?.failedJobs).toBeUndefined();
+    expect(calledUrls.some((u) => u.includes('/jobs'))).toBe(false);
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failingJobsFetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('/actions/workflows/ci.yml/runs')) {
+          return new Response(
+            JSON.stringify({
+              workflow_runs: [
+                {
+                  id: 61,
+                  name: 'ci',
+                  status: 'completed',
+                  conclusion: 'failure',
+                  head_sha: 'abcdef1234567890',
+                  display_title: 'Broken build',
+                  html_url: 'https://github.com/owner/example/actions/runs/61',
+                  created_at: '2026-12-12T12:00:00Z',
+                  updated_at: '2026-12-12T12:04:00Z',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes('/actions/runs/61/jobs')) {
+          return new Response('server error', { status: 502 });
+        }
+        if (url.includes('/commits?sha=main')) {
+          return new Response(
+            JSON.stringify([
+              {
+                sha: 'abcdef1234567890',
+                html_url: 'https://github.com/owner/example/commit/abcdef1',
+                commit: { message: 'Broken build' },
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes('/releases')) return new Response('[]', { status: 200 });
+        if (url.endsWith('/repos/owner/example')) {
+          return new Response(JSON.stringify({ open_issues_count: 0 }), { status: 200 });
+        }
+        if (url.includes('/pulls?state=open&per_page=1')) {
+          return new Response('[]', { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      });
+
+      const failed = await fetchGitHubAppData(
+        { id: 'example', name: 'Example', repo: 'owner/example', packageName: 'app.example' },
+        'test-token',
+        failingJobsFetch as unknown as typeof fetch,
+      );
+      expect(failed.error).toBeNull();
+      expect(failed.latestRun?.conclusion).toBe('failure');
+      expect(failed.latestRun?.failedJobs).toBeUndefined();
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
 

@@ -27,6 +27,14 @@ export interface PlayStatus {
   cachedAt: string | null;
 }
 
+export interface CiFailedJob {
+  id: number;
+  name: string;
+  conclusion: string;
+  url: string;
+  failedSteps: string[];
+}
+
 export interface CiRunSummary {
   id: number;
   workflow: string;
@@ -39,6 +47,7 @@ export interface CiRunSummary {
   url: string;
   createdAt: string;
   updatedAt: string;
+  failedJobs?: CiFailedJob[];
 }
 
 export interface MainBranchSummary {

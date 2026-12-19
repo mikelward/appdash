@@ -34,6 +34,14 @@ export interface PlayStatus {
   cachedAt: string | null;
 }
 
+export interface CiFailedJob {
+  id: number;
+  name: string;
+  conclusion: string;
+  url: string;
+  failedSteps: string[];
+}
+
 export interface CiRunSummary {
   id: number;
   workflow: string;
@@ -46,6 +54,7 @@ export interface CiRunSummary {
   url: string;
   createdAt: string;
   updatedAt: string;
+  failedJobs?: CiFailedJob[];
 }
 
 export interface MainBranchSummary {
@@ -280,6 +289,12 @@ const ACTIVE_STATUSES = new Set([
   'requested',
 ]);
 
+const FAILED_CONCLUSIONS = new Set([
+  'failure',
+  'timed_out',
+  'startup_failure',
+]);
+
 export interface RawWorkflowRun {
   id: number;
   name?: string;
@@ -294,6 +309,21 @@ export interface RawWorkflowRun {
   html_url: string;
   created_at: string;
   updated_at: string;
+}
+
+interface RawWorkflowJobStep {
+  name?: string;
+  status?: string;
+  conclusion?: string | null;
+}
+
+interface RawWorkflowJob {
+  id: number;
+  name?: string;
+  status?: string;
+  conclusion?: string | null;
+  html_url?: string;
+  steps?: RawWorkflowJobStep[];
 }
 
 interface RawCommit {
@@ -327,6 +357,12 @@ export interface GitHubAppData {
 
 export function isActiveRunStatus(status: string): boolean {
   return ACTIVE_STATUSES.has(status);
+}
+
+export function isFailedRunConclusion(
+  conclusion: string | null | undefined,
+): boolean {
+  return Boolean(conclusion && FAILED_CONCLUSIONS.has(conclusion));
 }
 
 export function parseLastPageFromLinkHeader(
@@ -469,10 +505,11 @@ function toCiRunSummary(
   run: RawWorkflowRun,
   versionCode: number | null,
   fallbackWorkflow: string,
+  failedJobs?: CiFailedJob[],
 ): CiRunSummary {
   const workflowName =
     run.name?.trim() || run.path?.split('/').pop() || fallbackWorkflow;
-  return {
+  const summary: CiRunSummary = {
     id: run.id,
     workflow: workflowName,
     status: run.status,
@@ -488,6 +525,51 @@ function toCiRunSummary(
     createdAt: run.created_at,
     updatedAt: run.updated_at,
   };
+  if (failedJobs && failedJobs.length > 0) {
+    summary.failedJobs = failedJobs;
+  }
+  return summary;
+}
+
+export async function fetchFailedJobs(
+  repo: string,
+  runId: number,
+  runUrl: string,
+  token?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<CiFailedJob[]> {
+  const url = `${GITHUB_API}/repos/${repo}/actions/runs/${runId}/jobs?per_page=100`;
+  const res = await fetchImpl(url, { headers: githubHeaders(token) });
+  if (!res.ok) {
+    console.error(
+      `appdash: GitHub Actions jobs API returned ${res.status} for ${repo} run ${runId}`,
+    );
+    return [];
+  }
+  const data = (await res.json()) as { jobs?: RawWorkflowJob[] };
+  if (!Array.isArray(data.jobs)) return [];
+
+  const failed: CiFailedJob[] = [];
+  for (const job of data.jobs) {
+    if (!isFailedRunConclusion(job.conclusion)) continue;
+    const failedSteps = Array.isArray(job.steps)
+      ? job.steps
+          .filter(
+            (s) =>
+              s.conclusion === 'failure' || s.conclusion === 'timed_out',
+          )
+          .map((s) => s.name?.trim() || '')
+          .filter(Boolean)
+      : [];
+    failed.push({
+      id: job.id,
+      name: job.name?.trim() || `Job ${job.id}`,
+      conclusion: job.conclusion!,
+      url: job.html_url?.trim() || runUrl,
+      failedSteps,
+    });
+  }
+  return failed;
 }
 
 export async function fetchGitHubCounts(
@@ -578,25 +660,45 @@ export async function fetchGitHubAppData(
       shasToResolve.add(latest.head_sha);
     }
 
-    await Promise.all(
-      [...shasToResolve].map(async (sha) => {
-        try {
-          const info = await fetchCommitCountAndHead(
+    const failedJobsPromise =
+      latest && isFailedRunConclusion(latest.conclusion)
+        ? fetchFailedJobs(
             app.repo,
-            sha,
+            latest.id,
+            latest.html_url,
             token,
             fetchImpl,
-          );
-          shaVersionCodes.set(sha, info.versionCode);
-        } catch (err) {
-          console.error(
-            `appdash: commit count lookup failed for ${app.id}@${sha.slice(0, 7)}`,
-            err,
-          );
-          shaVersionCodes.set(sha, null);
-        }
-      }),
-    );
+          ).catch((err) => {
+            console.error(
+              `appdash: failed jobs lookup failed for ${app.id} run ${latest.id}`,
+              err,
+            );
+            return [] as CiFailedJob[];
+          })
+        : Promise.resolve<CiFailedJob[]>([]);
+
+    const [, latestFailedJobs] = await Promise.all([
+      Promise.all(
+        [...shasToResolve].map(async (sha) => {
+          try {
+            const info = await fetchCommitCountAndHead(
+              app.repo,
+              sha,
+              token,
+              fetchImpl,
+            );
+            shaVersionCodes.set(sha, info.versionCode);
+          } catch (err) {
+            console.error(
+              `appdash: commit count lookup failed for ${app.id}@${sha.slice(0, 7)}`,
+              err,
+            );
+            shaVersionCodes.set(sha, null);
+          }
+        }),
+      ),
+      failedJobsPromise,
+    ]);
 
     const main: MainBranchSummary = {
       versionCode: mainInfo.versionCode,
@@ -625,6 +727,7 @@ export async function fetchGitHubAppData(
             latest,
             shaVersionCodes.get(latest.head_sha) ?? null,
             workflow,
+            latestFailedJobs,
           )
         : null,
       githubRelease,

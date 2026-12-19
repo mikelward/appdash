@@ -7,6 +7,7 @@ import {
   getAppDotTone,
   getCiDisplay,
   getCommitsAheadOfInternal,
+  isFailedRun,
   partitionAppsForOps,
 } from './lib/format.ts';
 import type {
@@ -252,10 +253,23 @@ function AppInspector({ app }: { app: AppStatus }) {
           <h2>{app.name}</h2>
           <div className="app-package mono">{app.packageName}</div>
         </div>
-        <span className={`badge badge-${ciDisplay.tone}`}>
-          {ciDisplay.tone === 'running' && <span className="pulse-dot" />}
-          {ciDisplay.label}
-        </span>
+        {!app.ci.error && primaryRun?.url ? (
+          <a
+            href={primaryRun.url}
+            target="_blank"
+            rel="noreferrer"
+            className={`badge badge-${ciDisplay.tone} badge-link`}
+            title={`Open ${primaryRun.workflow} run on GitHub`}
+          >
+            {ciDisplay.tone === 'running' && <span className="pulse-dot" />}
+            {ciDisplay.label} ↗
+          </a>
+        ) : (
+          <span className={`badge badge-${ciDisplay.tone}`}>
+            {ciDisplay.tone === 'running' && <span className="pulse-dot" />}
+            {ciDisplay.label}
+          </span>
+        )}
       </div>
 
       <div className="header-links">
@@ -308,6 +322,74 @@ function AppInspector({ app }: { app: AppStatus }) {
           Store
         </a>
       </div>
+
+      {!app.ci.error && !activeRun && latestRun && isFailedRun(latestRun) && (
+        <section
+          className="ci-failure-panel"
+          aria-label="Latest CI failure details"
+        >
+          <div className="ci-failure-header">
+            <div className="ci-failure-heading">
+              <span className="ci-failure-title">Latest CI failed</span>
+              <span className="ci-failure-meta">
+                {latestRun.workflow}
+                {latestRun.versionCode != null && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <span className="mono">
+                      {formatVersionCode(latestRun.versionCode)}
+                    </span>
+                  </>
+                )}{' '}
+                · {formatRelativeTime(latestRun.updatedAt)}
+              </span>
+            </div>
+            <a
+              className="ci-failure-run-link"
+              href={latestRun.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View run ↗
+            </a>
+          </div>
+          <div className="ci-failure-commit">
+            <span className="ci-failure-sha mono">{latestRun.shortSha}</span>
+            {latestRun.commitTitle}
+          </div>
+          {latestRun.failedJobs && latestRun.failedJobs.length > 0 ? (
+            <ul className="failed-job-list">
+              {latestRun.failedJobs.map((job) => (
+                <li key={job.id}>
+                  <a
+                    href={job.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="failed-job-link"
+                  >
+                    <span className="failed-job-info">
+                      <span className="failed-job-name">{job.name}</span>
+                      <span className="failed-job-step">
+                        {job.failedSteps.length > 0
+                          ? job.failedSteps.join(', ')
+                          : job.conclusion.replaceAll('_', ' ')}
+                      </span>
+                    </span>
+                    <span className="failed-job-arrow" aria-hidden="true">
+                      ↗
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : latestRun.conclusion === 'startup_failure' ? (
+            <div className="tile-sub">
+              Workflow failed to start before running jobs.
+            </div>
+          ) : null}
+        </section>
+      )}
 
       <div className="inspector-tiles">
         <div className="tile">
@@ -674,16 +756,51 @@ function AppInspector({ app }: { app: AppStatus }) {
             </div>
             <div className="ci-commit-title">{primaryRun.commitTitle}</div>
             {activeRun && latestRun && (
-              <div className="tile-sub">
-                Previous:{' '}
-                <a href={latestRun.url} target="_blank" rel="noreferrer">
-                  {getCiDisplay(latestRun).label}{' '}
-                  <span className="mono">
-                    {formatVersionCode(latestRun.versionCode)}
-                  </span>
-                </a>{' '}
-                · {formatRelativeTime(latestRun.updatedAt)}
-              </div>
+              <>
+                <div className="tile-sub">
+                  Previous:{' '}
+                  <a href={latestRun.url} target="_blank" rel="noreferrer">
+                    {getCiDisplay(latestRun).label}{' '}
+                    <span className="mono">
+                      {formatVersionCode(latestRun.versionCode)}
+                    </span>
+                  </a>{' '}
+                  · {formatRelativeTime(latestRun.updatedAt)}
+                </div>
+                {isFailedRun(latestRun) &&
+                  latestRun.failedJobs &&
+                  latestRun.failedJobs.length > 0 && (
+                    <ul className="failed-job-list">
+                      {latestRun.failedJobs.map((job) => (
+                        <li key={job.id}>
+                          <a
+                            href={job.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="failed-job-link"
+                          >
+                            <span className="failed-job-info">
+                              <span className="failed-job-name">
+                                {job.name}
+                              </span>
+                              <span className="failed-job-step">
+                                {job.failedSteps.length > 0
+                                  ? job.failedSteps.join(', ')
+                                  : job.conclusion.replaceAll('_', ' ')}
+                              </span>
+                            </span>
+                            <span
+                              className="failed-job-arrow"
+                              aria-hidden="true"
+                            >
+                              ↗
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </>
             )}
           </div>
         ) : (
